@@ -11,6 +11,7 @@ import {
   exportAndSaveWordDoc,
 } from './printAndFileService';
 import { StorageFolderService } from './storageFolderService';
+import { DateFormatter } from '../utils/dateFormatter';
 
 export const SsrExportService = {
   /**
@@ -324,7 +325,7 @@ export const SsrExportService = {
     <table class="data-table">
       <thead><tr><th>Employee Name</th><th>Father Name</th><th>CNIC #</th><th>DOB</th><th>Appt. Date</th><th>Designation</th><th>Status</th><th>Role / Focal</th></tr></thead>
       <tbody>
-        ${data.hrStaffRows.map((hr) => `<tr><td><strong>${hr.name}</strong></td><td>${hr.fatherName}</td><td>${hr.cnic}</td><td>${hr.dob}</td><td>${hr.appointmentDate}</td><td><strong>${hr.designation}</strong></td><td>${hr.staffStatus}</td><td>${hr.focalPerson}</td></tr>`).join('')}
+        ${data.hrStaffRows.map((hr) => `<tr><td><strong>${hr.name}</strong></td><td>${hr.fatherName}</td><td>${hr.cnic}</td><td>${DateFormatter.format(hr.dob, hr.dob)}</td><td>${DateFormatter.format(hr.appointmentDate, hr.appointmentDate)}</td><td><strong>${hr.designation}</strong></td><td>${hr.staffStatus}</td><td>${hr.focalPerson}</td></tr>`).join('')}
       </tbody>
     </table>
     ${footerHtml(11)}
@@ -378,14 +379,14 @@ export const SsrExportService = {
   <div class="page-break">
     ${headerHtml}
     <div class="section-banner">PAGE 14 — (06) PTC INFORMATION &amp; (07) ECE INFORMATION</div>
-    <div class="form-row"><span class="form-label">PTC Established / Date / Trained:</span><span class="form-value">${data.ptcEstablished} | Est: ${data.ptcEstablishmentDate} | Trained: ${data.ptcMembersTrained}</span></div>
+    <div class="form-row"><span class="form-label">PTC Established / Date / Trained:</span><span class="form-value">${data.ptcEstablished} | Est: ${DateFormatter.format(data.ptcEstablishmentDate, data.ptcEstablishmentDate)} | Trained: ${data.ptcMembersTrained}</span></div>
     <div class="form-row"><span class="form-label">PTC Chairperson Name &amp; Contact:</span><span class="form-value">${data.ptcChairpersonName} (${data.ptcChairpersonContact})</span></div>
     <div class="form-row"><span class="form-label">Bank Name / Branch / IBAN:</span><span class="form-value">${data.ptcBankName} — ${data.ptcBranchName} (${data.ptcBranchCode}) | IBAN: ${data.ptcIban}</span></div>
     <div class="form-row"><span class="form-label">PTC Balances &amp; Grants:</span><span class="form-value">June 2026: Rs.${data.ptcBalanceJune2026} | Oct 2026: Rs.${data.ptcBalanceOct2026} | Govt Grant: Rs.${data.ptcAmountFromGovt} | Expenditure: Rs.${data.ptcExpenditure}</span></div>
     <table class="data-table">
       <thead><tr><th>Member Name</th><th>CNIC</th><th>Contact</th><th>Role</th><th>Membership Date</th><th>Address</th><th>Status</th></tr></thead>
       <tbody>
-        ${data.ptcMembersRows.map((m) => `<tr><td><strong>${m.name}</strong></td><td>${m.cnic}</td><td>${m.contact}</td><td>${m.chairperson}</td><td>${m.membershipDate}</td><td>${m.address}</td><td>${m.status}</td></tr>`).join('')}
+        ${data.ptcMembersRows.map((m) => `<tr><td><strong>${m.name}</strong></td><td>${m.cnic}</td><td>${m.contact}</td><td>${m.chairperson}</td><td>${DateFormatter.format(m.membershipDate, m.membershipDate)}</td><td>${m.address}</td><td>${m.status}</td></tr>`).join('')}
       </tbody>
     </table>
     <div class="form-row"><span class="form-label">ECE Room &amp; Trained Teacher:</span><span class="form-value">ECE Room: ${data.eceRoomAvailable} | Chairs/Tables: ${data.eceChairsCount}/${data.eceTablesCount} | Teacher: ${data.eceTeacherName} (${data.eceTeacherCnic})</span></div>

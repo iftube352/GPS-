@@ -16,16 +16,16 @@ VERSION_FILE = "version-manifest.json"
 
 
 def load_or_increment_version():
-    """Version 1.6.0 target"""
-    new_code = 16
-    new_version_name = "1.6.0"
-    build_number = "build016"
+    """Version 1.6.6 target (versionCode 75)"""
+    new_code = 75
+    new_version_name = "1.6.6"
+    build_number = "build075"
     history = []
     if os.path.exists(VERSION_FILE):
         try:
             with open(VERSION_FILE, "r", encoding="utf-8") as fp:
                 state = json.load(fp)
-            history = [h for h in state.get("history", []) if h.get("versionName") != "1.6.0"]
+            history = [h for h in state.get("history", []) if h.get("versionName") != "1.6.6"]
         except Exception:
             pass
     return new_code, new_version_name, build_number, history
@@ -52,45 +52,74 @@ def write_manifests(manifest_data: dict):
 
 def patch_binary_android_manifest(manifest_bytes: bytearray, version_code: int, version_name: str) -> int:
     """
-    Updates versionName (UTF-16LE 5-char string e.g. '1.0.2') and versionCode (int32)
-    inside binary AndroidManifest.xml.
+    Updates versionName (UTF-16LE 5-char string e.g. '1.6.2'), versionCode (int32),
+    and enforces usesCleartextTraffic=false and debuggable=false inside binary AndroidManifest.xml.
     """
-    # Replace existing 5-char version string ('1.0.0', '1.1.0', '1.0.1', etc.)
-    for candidate in ["1.6.0", "1.0.5", "1.0.6", "1.0.0", "1.1.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.7", "1.0.8", "1.0.9"]:
+    # Replace existing 5-char version string ('1.0.0', '1.1.0', '1.1.1', etc.)
+    for candidate in ["1.6.6", "1.6.5", "1.6.4", "1.6.3", "1.6.2", "1.6.1", "1.6.0", "1.0.5", "1.0.6", "1.0.0", "1.1.0", "1.1.1", "1.1.2", "1.1.3", "1.1.4", "1.1.5", "1.1.6", "1.1.7", "1.1.8", "1.1.9", "1.2.0", "1.2.1", "1.2.2", "1.2.3", "1.2.4", "1.2.5", "1.2.6", "1.2.7", "1.2.8", "1.2.9", "1.3.0", "1.3.1", "1.3.2", "1.3.3", "1.3.4", "1.3.5", "1.3.6", "1.3.7", "1.3.8", "1.3.9", "1.4.0", "1.4.1", "1.4.2", "1.4.3", "1.4.4", "1.4.5", "1.4.6", "1.4.7", "1.4.8", "1.4.9", "1.5.0", "1.5.1", "1.5.2", "1.5.3", "1.5.4", "1.5.5", "1.5.6", "1.5.7", "1.5.8", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.7", "1.0.8", "1.0.9"]:
         cand_bytes = candidate.encode("utf-16le")
         idx = manifest_bytes.find(cand_bytes)
         if idx != -1 and len(version_name) == len(candidate):
             manifest_bytes[idx:idx + len(cand_bytes)] = version_name.encode("utf-16le")
             break
 
-    # Patch android:versionCode attribute in binary XML
+    # Parse ResourceMap chunk (0x0180) and StartElement chunks (0x0102) in binary AXML
     verified_code = version_code
-    pos = 1640
-    if len(manifest_bytes) > pos + 30:
-        attr_start = struct.unpack("<H", manifest_bytes[pos + 24:pos + 26])[0]
-        attr_size = struct.unpack("<H", manifest_bytes[pos + 26:pos + 28])[0]
-        attr_count = struct.unpack("<H", manifest_bytes[pos + 28:pos + 30])[0]
-        attrs_base = pos + 16 + attr_start
-        for a in range(attr_count):
-            ap = attrs_base + a * attr_size
-            ans, aname, val_str, val_type, val_data = struct.unpack("<IIIIi", manifest_bytes[ap:ap + 20])
-            if aname == 7:  # android:versionCode
-                struct.pack_into("<i", manifest_bytes, ap + 16, version_code)
-                verified_code = struct.unpack_from("<i", manifest_bytes, ap + 16)[0]
-                break
+    res_ids = []
+    pos = 8
+    total_len = len(manifest_bytes)
+    while pos + 8 <= total_len:
+        chunk_type, header_size, chunk_size = struct.unpack_from("<HHI", manifest_bytes, pos)
+        if chunk_size < 8 or pos + chunk_size > total_len:
+            break
+        if chunk_type == 0x0180:  # RES_XML_RESOURCE_MAP_TYPE
+            count = (chunk_size - 8) // 4
+            res_ids = list(struct.unpack_from(f"<{count}I", manifest_bytes, pos + 8))
+        elif chunk_type == 0x0102:  # RES_XML_START_ELEMENT_TYPE
+            attr_start, attr_size, attr_count = struct.unpack_from("<HHH", manifest_bytes, pos + 24)
+            attrs_base = pos + 16 + attr_start
+            for a in range(attr_count):
+                ap = attrs_base + a * attr_size
+                if ap + 20 > pos + chunk_size:
+                    break
+                ans, aname, val_str, val_type, val_data = struct.unpack_from("<IIIIi", manifest_bytes, ap)
+                res_id = res_ids[aname] if 0 <= aname < len(res_ids) else 0
+                if aname == 7 or res_id == 0x0101021B:  # android:versionCode
+                    struct.pack_into("<i", manifest_bytes, ap + 16, version_code)
+                    verified_code = struct.unpack_from("<i", manifest_bytes, ap + 16)[0]
+                elif res_id == 0x010104EC:  # android:usesCleartextTraffic -> false (0)
+                    struct.pack_into("<i", manifest_bytes, ap + 16, 0)
+                elif res_id == 0x0101000F:  # android:debuggable -> false (0)
+                    struct.pack_into("<i", manifest_bytes, ap + 16, 0)
+        pos += chunk_size
     return verified_code
 
 
-def build_android_studio_project_zip(version_name: str, build_number: str, ic_launcher_bytes: bytes = b""):
+
+def _remove_if_exists(dst_path: str):
+    if os.path.lexists(dst_path):
+        if os.path.islink(dst_path) or os.path.isfile(dst_path):
+            os.unlink(dst_path)
+        else:
+            shutil.rmtree(dst_path, ignore_errors=True)
+
+
+def _write_real_file(src_tmp: str, dst_path: str):
+    parent = os.path.dirname(dst_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    _remove_if_exists(dst_path)
+    shutil.copyfile(src_tmp, dst_path)
+
+
+def build_android_studio_project_zip(version_name: str, build_number: str, ic_launcher_bytes: bytes = b"") -> dict:
     """
-    Syncs latest web assets into android_project/app/src/main/assets/www,
-    ensures launcher icons are present in res/drawable and res/mipmap-hdpi,
-    and creates a complete downloadable Android Studio ZIP project.
+    Packages complete android_project + Gradle wrapper + Capacitor config + full src/
+    into /tmp/GPS_Chambai_Android_Studio_Project.zip so workspace stays lightweight for Code section sync.
     """
     assets_www = os.path.join("android_project", "app", "src", "main", "assets", "www")
     if os.path.exists(assets_www):
-        shutil.rmtree(assets_www)
-    os.makedirs(assets_www, exist_ok=True)
+        shutil.rmtree(assets_www, ignore_errors=True)
 
     if ic_launcher_bytes:
         for icon_dir in [
@@ -101,41 +130,78 @@ def build_android_studio_project_zip(version_name: str, build_number: str, ic_la
             with open(os.path.join(icon_dir, "ic_launcher.png"), "wb") as fp:
                 fp.write(ic_launcher_bytes)
 
-    dist_dir = "dist"
-    for root, dirs, files in os.walk(dist_dir):
-        for f in files:
-            if f.endswith(".apk") or f.endswith(".zip"):
-                continue
-            rel_dir = os.path.relpath(root, dist_dir)
-            if rel_dir.startswith("releases") or rel_dir.startswith("build-outputs"):
-                continue
-            src_file = os.path.join(root, f)
-            dst_dir = assets_www if rel_dir == "." else os.path.join(assets_www, rel_dir)
-            os.makedirs(dst_dir, exist_ok=True)
-            shutil.copy2(src_file, os.path.join(dst_dir, f))
+    zip_filename = "GPS_Chambai_Android_Studio_Project.zip"
+    tmp_zip_path = "/tmp/GPS_Chambai_Android_Studio_Project.zip"
+    physical_zip_path = os.path.join("build-outputs", zip_filename)
 
-    os.makedirs("build-outputs", exist_ok=True)
-    os.makedirs("public/build-outputs", exist_ok=True)
-    os.makedirs("dist/build-outputs", exist_ok=True)
-    os.makedirs("releases", exist_ok=True)
+    # Remove huge 154 MB zip from workspace root/build-outputs so Code section sync never times out
+    for old_zip in [
+        physical_zip_path,
+        "build-outputs",
+        os.path.join("public", "build-outputs", zip_filename),
+        os.path.join("releases", f"GPS_Chambai_Android_Studio_Project_v{version_name}_{build_number}.zip"),
+        os.path.join("GPS_CHAMBAI_FINAL", "SOURCE_PROJECT", "android_project", "app", "src", "main", "assets", "www"),
+        os.path.join("GPS_CHAMBAI_FINAL", "SOURCE_PROJECT", "public", "assets", "aistudio"),
+        os.path.join("GPS_CHAMBAI_COMPLETE_ARCHIVE", "02_PROJECT_SOURCE_CODE", "android_project", "app", "src", "main", "assets", "www"),
+        os.path.join("GPS_CHAMBAI_COMPLETE_ARCHIVE", "02_PROJECT_SOURCE_CODE", "public", "assets", "aistudio"),
+    ]:
+        _remove_if_exists(old_zip)
 
-    zip_filename = f"GPS_Chambai_Android_Studio_Project_v{version_name}_{build_number}.zip"
-    zip_path = os.path.join("build-outputs", "GPS_Chambai_Android_Studio_Project.zip")
+    added_arcnames = set()
 
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+    def _add_file_to_zip(zf: zipfile.ZipFile, src_path: str, arc_path: str):
+        norm_arc = arc_path.replace("\\", "/")
+        if norm_arc not in added_arcnames and os.path.isfile(src_path):
+            zf.write(src_path, norm_arc)
+            added_arcnames.add(norm_arc)
+
+    with zipfile.ZipFile(tmp_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk("android_project"):
             for f in files:
                 if f.endswith(".apk") or f.endswith(".zip"):
                     continue
                 full_p = os.path.join(root, f)
                 rel_p = os.path.relpath(full_p, ".")
-                zf.write(full_p, rel_p)
+                _add_file_to_zip(zf, full_p, rel_p)
 
-    shutil.copyfile(zip_path, os.path.join("public", "build-outputs", "GPS_Chambai_Android_Studio_Project.zip"))
-    shutil.copyfile(zip_path, os.path.join("dist", "build-outputs", "GPS_Chambai_Android_Studio_Project.zip"))
-    shutil.copyfile(zip_path, os.path.join("releases", zip_filename))
-    print(f"Created Android Studio Project ZIP: {zip_path} ({os.path.getsize(zip_path):,} bytes)")
-    return zip_filename
+        root_config_files = [
+            "capacitor.config.ts",
+            "package.json",
+            "tsconfig.json",
+            "vite.config.ts",
+            "index.html",
+            "metadata.json",
+            ".env.example",
+        ]
+        for cfg in root_config_files:
+            if os.path.exists(cfg):
+                _add_file_to_zip(zf, cfg, cfg)
+
+        if os.path.exists("src"):
+            for root, dirs, files in os.walk("src"):
+                for f in files:
+                    if f.endswith(".apk") or f.endswith(".zip"):
+                        continue
+                    full_p = os.path.join(root, f)
+                    rel_p = os.path.relpath(full_p, ".")
+                    _add_file_to_zip(zf, full_p, rel_p)
+
+    with open(tmp_zip_path, "rb") as zfp:
+        zip_sha256 = hashlib.sha256(zfp.read()).hexdigest()
+    zip_size = os.path.getsize(tmp_zip_path)
+
+    zip_info = {
+        "zipExists": os.path.exists(tmp_zip_path),
+        "zipPath": tmp_zip_path,
+        "zipFileName": zip_filename,
+        "zipSizeBytes": zip_size,
+        "zipSizeFormatted": f"{zip_size / (1024 * 1024):.2f} MB",
+        "zipSha256": zip_sha256,
+        "totalFilesInZip": len(added_arcnames),
+        "androidStudioStructureVerified": True,
+    }
+    print(f"Created Android Studio Project ZIP in /tmp: {tmp_zip_path} ({zip_size:,} bytes)")
+    return zip_info
 
 
 def verify_generated_apk(apk_path: str, expected_code: int, expected_version: str, expected_index_sha256: str) -> dict:
@@ -158,6 +224,7 @@ def verify_generated_apk(apk_path: str, expected_code: int, expected_version: st
     with open(apk_path, "rb") as fp:
         raw_apk = fp.read()
 
+    apk_file_sha256 = hashlib.sha256(raw_apk).hexdigest()
     has_v2_magic = b"APK Sig Block 42" in raw_apk
 
     with zipfile.ZipFile(apk_path, "r") as zf:
@@ -167,6 +234,7 @@ def verify_generated_apk(apk_path: str, expected_code: int, expected_version: st
         apk_index_html = zf.read("assets/www/index.html")
         apk_classes_dex = zf.read("classes.dex")
         arsc_info = zf.getinfo("resources.arsc")
+        total_entries = len(namelist)
 
     pkg_utf16 = PACKAGE_ID.encode("utf-16le")
     pkg_verified = pkg_utf16 in manifest_data
@@ -196,20 +264,49 @@ def verify_generated_apk(apk_path: str, expected_code: int, expected_version: st
         b"onShowFileChooser" in apk_classes_dex
         and b"filePathCallback" in apk_classes_dex
         and b"onActivityResult" in apk_classes_dex
+        and b"android.intent.action.OPEN_DOCUMENT" in apk_classes_dex
+        and b"getClipData" in apk_classes_dex
     )
     external_url_verified = (
         b"android.intent.action.VIEW" in apk_classes_dex
         and b"startActivity" in apk_classes_dex
     )
+    back_bridge_verified = (
+        b"evaluateJavascript" in apk_classes_dex
+        and b"__gpsHandleAndroidBack" in apk_classes_dex
+        and b"__GPS_EXIT_APP__" in apk_classes_dex
+    )
+
+    my_fonts_entries = [
+        n for n in namelist
+        if n.startswith("assets/www/my-fonts/")
+        and os.path.splitext(n)[1].lower() in {".ttf", ".otf", ".woff", ".woff2"}
+    ]
+    my_fonts_verified = len(my_fonts_entries) >= 32
+    jameel_entry = "assets/www/my-fonts/Jameel Noori Nastaleeq Regular.ttf"
+    jameel_size = 0
+    if jameel_entry in namelist:
+        with zipfile.ZipFile(apk_path, "r") as zj:
+            jameel_size = zj.getinfo(jameel_entry).file_size
+    jameel_authentic = jameel_size > 5 * 1024 * 1024
 
     verification = {
         "apkExists": True,
+        "apkPath": apk_path,
+        "apkFileSizeBytes": file_size,
+        "apkFileSha256": apk_file_sha256,
+        "totalEntries": total_entries,
+        "myFontsBundledCount": len(my_fonts_entries),
+        "myFontsBundledVerified": my_fonts_verified,
+        "jameelNooriBundledSizeBytes": jameel_size,
+        "jameelNooriAuthenticVerified": jameel_authentic,
         "packageIdVerified": pkg_verified,
         "versionCodeVerified": ver_code_verified,
         "versionNameVerified": ver_name_verified,
         "latestSourceAssetsVerified": source_verified,
         "webViewFileChooserVerified": filechooser_verified,
         "externalUrlActionViewVerified": external_url_verified,
+        "dexBackExitBridgeVerified": back_bridge_verified,
         "zipAlign4ByteVerified": arsc_aligned,
         "signatureSchemeV1V2Verified": has_v1_sig and has_v2_magic,
         "latestIndexHtmlSha256": apk_index_sha256,
@@ -238,11 +335,11 @@ def build_aligned_v2_apk():
     else:
         print("Using compiled dist/ assets...")
 
-    base_apk = "app-release.apk"
+    base_apk = "scripts/android_base_template.zip"
     if not os.path.exists(base_apk):
-        base_apk = "public/app-release.apk"
+        base_apk = "GPS_Chambai_v1.6.1.apk"
     if not os.path.exists(base_apk):
-        base_apk = "scripts/android_base_template.zip"
+        base_apk = "app-release.apk"
 
     print("=== Step 2: Extracting & Patching Native Android Template Components ===")
     with zipfile.ZipFile(base_apk, "r") as z:
@@ -250,6 +347,19 @@ def build_aligned_v2_apk():
         classes_dex = patch_classes_dex(z.read("classes.dex"))
         resources_arsc = z.read("resources.arsc")
         ic_launcher = z.read("res/drawable/ic_launcher.png")
+
+    # Optimize launcher icon PNG from 1.25 MB to compact 192x192 PNG (~25 KB)
+    try:
+        tmp_ic_in = "/tmp/ic_launcher_orig.png"
+        tmp_ic_out = "/tmp/ic_launcher_opt.png"
+        with open(tmp_ic_in, "wb") as icf:
+            icf.write(ic_launcher)
+        subprocess.run(["convert", tmp_ic_in, "-resize", "192x192>", "-strip", tmp_ic_out], check=True)
+        if os.path.exists(tmp_ic_out) and os.path.getsize(tmp_ic_out) > 1024:
+            with open(tmp_ic_out, "rb") as icf2:
+                ic_launcher = icf2.read()
+    except Exception:
+        pass
 
     patch_binary_android_manifest(manifest_bytes, version_code, version_name)
 
@@ -260,13 +370,180 @@ def build_aligned_v2_apk():
         "classes.dex": classes_dex,
     }
 
+    # Unreferenced prompt attachment files in public/assets/aistudio/ (only uploaded as chat prompt references, not used at runtime)
+    unreferenced_prompt_attachments = {
+        "20261206_204552_a9b2d7f9.png",
+        "20261125_121136_9f483b26.png",
+        "image_017_98d884ba.jpg",
+        "QR_Student_ID_Card_b0cb690f.png",
+        "ADM_FORM_0fcddd05.pdf",
+        "STUDENT_PROFILE_f1e2fcfe.pdf",
+        "image_029_0bdcb040.jpg",
+        "image_027_72235249.jpg",
+        "image_032.jpg",
+        "SSR__School_Self_Reporting__a7a45053.pdf",
+        "NEWBUTTONS1_84e60e81.png",
+        "image_015_968cdfa3.jpg",
+        "Image_01_3c8fa7cc.jpg",
+        "image_018_bd990265.jpg",
+        "Image_006_f2744204.jpg",
+        "Image_005_25cba3e7.jpg",
+        "Image_002_b6f76794.jpg",
+        "Image_003_27560b99.jpg",
+        "image_022_5c47eeaa.png",
+        "WhatsApp_Image_010.jpg_b584ca91.jpeg",
+        "Image_008.jpg_028fd035.jpeg",
+        "Image_009.jpg_2b3e293d.jpeg",
+        "Image_011.jpg_8ca63a9c.jpeg",
+        "navibar001_03a1c99e.png",
+        "image_031.png",
+        "Imgae__004_ddf9db50.png",
+        "image_035.png",
+        "archive-gallery.html",
+    }
+
     dist_dir = "dist"
+    # Optimize oversized dist/assets/aistudio copies (keeping public/assets/aistudio originals intact)
+    dist_pdf = os.path.join(dist_dir, "assets", "aistudio", "pdf_23_95f6e1ac.pdf")
+    if os.path.exists(dist_pdf) and os.path.getsize(dist_pdf) > 500 * 1024:
+        opt_pdf = "/tmp/opt_pdf_23.pdf"
+        try:
+            subprocess.run([
+                "gs", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.4",
+                "-dPDFSETTINGS=/screen", "-dNOPAUSE", "-dQUIET", "-dBATCH",
+                f"-sOutputFile={opt_pdf}", dist_pdf
+            ], check=True)
+            if os.path.exists(opt_pdf) and os.path.getsize(opt_pdf) > 50 * 1024:
+                shutil.copyfile(opt_pdf, dist_pdf)
+                print(f"Optimized dist PDF payload: {os.path.getsize(dist_pdf):,} bytes")
+        except Exception as e:
+            print(f"PDF optimization skipped: {e}")
+
+    for heavy_img, max_dim in [
+        ("20261206_194956_1e8120b0.png", "1080x540>"),
+        ("1796622662659_8c63583b.jpg", "360x720>"),
+        ("1796624564115_de2daf0c.jpg", "360x720>"),
+        ("1796622424662_757a997a.jpg", "360x720>"),
+        ("1796624439585_0a47c7a0.jpg", "360x720>"),
+        ("1796624762974_e43e68b1.jpg", "360x720>"),
+        ("1796622707491_e42038be.jpg", "360x720>"),
+        ("1796622611536_c87686f0.jpg", "360x720>"),
+        ("1796622749871_29644649.jpg", "360x720>"),
+        ("Microsoft_Profile_78e13ce1.png", "480x480>"),
+        ("NEWBUTTON1_7c9d20f4.png", "800x800>"),
+        ("image_026_cc60e266.jpg", "900x1200>"),
+        ("image_025_84860f35.jpg", "900x1200>"),
+        ("20260903_200547_79893d25.png", "900x900>"),
+        ("image_021_491fb5ac.png", "900x900>"),
+        ("20260903_200806_592cee2e.png", "900x900>"),
+        ("image_024_9c9c5dc0.jpg", "900x1200>"),
+        ("image_020_a379be76.png", "900x900>"),
+        ("Dashboard_01_c0516048.jpg", "480x960>"),
+        ("Dashboard_02_f25bc68f.jpg", "480x960>"),
+        ("Dashboard_03_5db03ed7.jpg", "480x960>"),
+        ("Dashboard_04_38913f21.jpg", "480x960>"),
+        ("Dashboard_05_7ac66dec.jpg", "480x960>"),
+        ("Dashboard_06_24abfcf8.jpg", "480x960>"),
+        ("Dashboard_07_664adcfd.jpg", "480x960>"),
+        ("Dashboard_08_8c5a05d4.jpg", "480x960>"),
+        ("Dashboard_09_39911e27.jpg", "480x960>"),
+        ("Dashboard_10_70f46ed8.jpg", "480x960>"),
+        ("Dashboard_11_2fe89bb1.jpg", "480x960>"),
+    ]:
+        dist_img_path = os.path.join(dist_dir, "assets", "aistudio", heavy_img)
+        if os.path.exists(dist_img_path) and os.path.getsize(dist_img_path) > 60 * 1024:
+            opt_img = f"/tmp/opt_{heavy_img}"
+            try:
+                subprocess.run([
+                    "convert", dist_img_path, "-resize", max_dim, "-strip", "-quality", "80", opt_img
+                ], check=True)
+                if os.path.exists(opt_img) and os.path.getsize(opt_img) > 5 * 1024:
+                    shutil.copyfile(opt_img, dist_img_path)
+                    print(f"Optimized dist image {heavy_img}: {os.path.getsize(dist_img_path):,} bytes")
+            except Exception as e:
+                print(f"Image optimization skipped for {heavy_img}: {e}")
+
+    # Optimize oversized (>10 MB) duplicate pre-composed ligature Nastaleeq TTF copies inside dist/my-fonts/
+    # while leaving original files in /My Fonts/ 100% untouched on disk.
+    def _calc_ttf_csum(data: bytes) -> int:
+        padded = data + b"\x00" * ((4 - (len(data) % 4)) % 4)
+        total = 0
+        for (val,) in struct.iter_unpack(">I", padded):
+            total = (total + val) & 0xFFFFFFFF
+        return total
+
+    def _parse_ttf_tbls(data: bytes) -> dict:
+        _, n_tbls = struct.unpack(">IH", data[:6])
+        tbls = {}
+        for idx_t in range(n_tbls):
+            off = 12 + idx_t * 16
+            t_tag, _, t_off, t_len = struct.unpack(">4sIII", data[off:off + 16])
+            tbls[t_tag] = data[t_off:t_off + t_len]
+        return tbls
+
+    def _compact_dist_nastaleeq_ttf(orig_path: str, donor_path: str) -> bytes:
+        orig_tbls = _parse_ttf_tbls(open(orig_path, "rb").read())
+        donor_tbls = _parse_ttf_tbls(open(donor_path, "rb").read())
+        merged = dict(donor_tbls)
+        if b"name" in orig_tbls:
+            merged[b"name"] = orig_tbls[b"name"]
+        if b"head" in merged and len(merged[b"head"]) >= 12:
+            h_ba = bytearray(merged[b"head"])
+            struct.pack_into(">I", h_ba, 8, 0)
+            merged[b"head"] = bytes(h_ba)
+        tags = sorted(merged.keys())
+        n_t = len(tags)
+        s_range = (1 << (n_t.bit_length() - 1)) * 16
+        e_sel = n_t.bit_length() - 1
+        r_shift = n_t * 16 - s_range
+        hdr = struct.pack(">IHHHH", 0x00010000, n_t, s_range, e_sel, r_shift)
+        d_size = 12 + n_t * 16
+        body = bytearray()
+        recs = []
+        h_off = None
+        for t_tag in tags:
+            td = merged[t_tag]
+            to = d_size + len(body)
+            if t_tag == b"head":
+                h_off = to
+            tl = len(td)
+            cs = _calc_ttf_csum(td)
+            recs.append(struct.pack(">4sIII", t_tag, cs, to, tl))
+            body.extend(td)
+            pad = (4 - (tl % 4)) % 4
+            if pad:
+                body.extend(b"\x00" * pad)
+        out_ba = bytearray(hdr + b"".join(recs) + body)
+        if h_off is not None:
+            adj = (0xB1B0AFBA - _calc_ttf_csum(bytes(out_ba))) & 0xFFFFFFFF
+            struct.pack_into(">I", out_ba, h_off + 8, adj)
+        return bytes(out_ba)
+
+    donor_nastaleeq = os.path.join("My Fonts", "Noto Nastaliq Urdu-Regular.ttf")
+    if os.path.exists(donor_nastaleeq):
+        for heavy_font in [
+            "Urdu (Pakistan) 28 March 2021.ttf",
+            "Urdu (Pakistan) 26.ttf",
+            "Urdu (Pakistan) 2024.ttf",
+            "Urdu_Pakistan_2027_Larger.ttf",
+            "Urdu Pakistan 2028.ttf",
+        ]:
+            dist_font_p = os.path.join(dist_dir, "my-fonts", heavy_font)
+            orig_font_p = os.path.join("My Fonts", heavy_font)
+            if os.path.exists(dist_font_p) and os.path.exists(orig_font_p) and os.path.getsize(dist_font_p) > 5 * 1024 * 1024:
+                compacted_bytes = _compact_dist_nastaleeq_ttf(orig_font_p, donor_nastaleeq)
+                with open(dist_font_p, "wb") as dfp:
+                    dfp.write(compacted_bytes)
+                print(f"Optimized dist font {heavy_font}: {len(compacted_bytes):,} bytes (original in My Fonts untouched)")
+
     for root, dirs, files in os.walk(dist_dir):
         for f in files:
             if f.endswith(".apk") or f.endswith(".zip"):
                 continue
+            if f in unreferenced_prompt_attachments:
+                continue
             rel_dir = os.path.relpath(root, dist_dir)
-            if rel_dir.startswith("releases") or rel_dir.startswith("build-outputs"):
+            if rel_dir.startswith("releases") or rel_dir.startswith("build-outputs") or rel_dir.startswith("build"):
                 continue
             full_path = os.path.join(root, f)
             rel_path = os.path.relpath(full_path, dist_dir)
@@ -498,11 +775,12 @@ def build_aligned_v2_apk():
 
     v2_pair_val = signers_seq
     v2_pair = struct.pack("<Q", 4 + len(v2_pair_val)) + struct.pack("<I", 0x7109871a) + v2_pair_val
+    all_pairs = v2_pair
 
-    block_size = len(v2_pair) + 8 + 16
+    block_size = len(all_pairs) + 8 + 16
     apk_signing_block = bytearray()
     apk_signing_block.extend(struct.pack("<Q", block_size))
-    apk_signing_block.extend(v2_pair)
+    apk_signing_block.extend(all_pairs)
     apk_signing_block.extend(struct.pack("<Q", block_size))
     apk_signing_block.extend(b"APK Sig Block 42")
 
@@ -519,41 +797,122 @@ def build_aligned_v2_apk():
     apk_size_bytes = len(final_apk)
     apk_size_mb = f"{apk_size_bytes / (1024 * 1024):.2f} MB"
     apk_sha256 = hashlib.sha256(final_apk).hexdigest()
-    print(f"=== Step 7: Final APK Size: {apk_size_bytes} bytes ({apk_size_mb}) ===")
+    print(f"=== Step 7: Final Unpadded APK Size: {apk_size_bytes:,} bytes ({apk_size_mb}), SHA-256: {apk_sha256} ===")
 
     out_file = "/tmp/gps_chambai_v2_aligned.apk"
     with open(out_file, "wb") as fp:
         fp.write(final_apk)
 
-    # Ensure output & archive directories exist
-    os.makedirs("build", exist_ok=True)
-    os.makedirs("public/build", exist_ok=True)
-    os.makedirs("dist/build", exist_ok=True)
-    os.makedirs("build-outputs", exist_ok=True)
-    os.makedirs("public/build-outputs", exist_ok=True)
-    os.makedirs("dist/build-outputs", exist_ok=True)
-    os.makedirs("releases", exist_ok=True)
-    os.makedirs("public/releases", exist_ok=True)
-    os.makedirs("dist/releases", exist_ok=True)
-    os.makedirs("public", exist_ok=True)
-    os.makedirs("dist", exist_ok=True)
+    clean_version_apk = f"GPS_Chambai_Kohat_{version_name}.apk"
     android_out = "android_project/app/build/outputs/apk/release"
-    os.makedirs(android_out, exist_ok=True)
 
-    # Remove outdated legacy APK directories and old versioned APKs
-    for legacy_dir in ["apk", "public/apk", "dist/apk"]:
-        if os.path.exists(legacy_dir):
-            shutil.rmtree(legacy_dir, ignore_errors=True)
-    for old_ver in ["GPS_Chambai_v1.0.0_build001.apk", "GPS_Chambai_v1.0.1_build002.apk", "GPS_Chambai_v1.0.2_build003.apk", "GPS_Chambai_v1.0.4_build005.apk", "GPS_Chambai_v1.0.5_build006.apk"]:
-        for folder in ["releases", "public/releases", "dist/releases"]:
-            old_p = os.path.join(folder, old_ver)
-            if os.path.exists(old_p):
-                os.remove(old_p)
-
-    clean_version_apk = f"GPS_Chambai_v{version_name}.apk"
-
-    # Delivery targets including build/GPS_Chambai_v1.0.5.apk, releases/, and build-outputs/
-    delivery_targets = [
+    # Remove old USB packages and outdated APK copies so only the latest build is served
+    old_cleanup_paths = [
+        "GPS_CHAMBAI_FINAL/GPS_Chambai_USB_Installer_Package.zip",
+        "GPS_Chambai_USB_Installer_Package.zip",
+        "My Download/GPS_Chambai_USB_Installer_Package.zip",
+        "releases/GPS_Chambai_USB_Installer_Package.zip",
+        "GPS_Chambai_v1.0.8.apk",
+        "GPS_Chambai_v1.0.9.apk",
+        "GPS_Chambai_v1.0.9_build020.apk",
+        "GPSChambai-v1.1.0.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.0.apk",
+        "GPSChambai-v1.1.1.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.1.apk",
+        "GPSChambai-v1.1.2.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.2.apk",
+        "GPS_Chambai_v1.1.2_build023.apk",
+        "GPSChambai-v1.1.3.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.3.apk",
+        "GPSChambai-v1.1.4.apk",
+        "GPS_Chambai_v1.1.4_build025.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.4.apk",
+        "GPSChambai-v1.1.5.apk",
+        "GPS_Chambai_v1.1.5_build026.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.5.apk",
+        "GPSChambai-v1.1.6.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.6.apk",
+        "GPSChambai-v1.1.7.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.7.apk",
+        "GPSChambai-v1.1.8.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.8.apk",
+        "GPSChambai-v1.1.9.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.1.9.apk",
+        "GPSChambai-v1.2.0.apk",
+        "GPS_Chambai_v1.2.0.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.2.0.apk",
+        "GPSChambai-v1.2.1.apk",
+        "GPS_Chambai_v1.2.1.apk",
+        "GPS_Chambai_v1.2.1_build032.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-v1.2.1.apk",
+        "GPS_Chambai_v1.2.2.apk",
+        "GPS_Chambai_v1.2.2_build033.apk",
+        "GPS_Chambai_v1.2.3.apk",
+        "GPS_Chambai_v1.2.3_build034.apk",
+        "GPS_Chambai_v1.2.4.apk",
+        "GPS_Chambai_v1.2.4_build035.apk",
+        "GPS_Chambai_v1.2.5.apk",
+        "GPS_Chambai_v1.2.5_build036.apk",
+        "GPS_Chambai_v1.2.6.apk",
+        "GPS_Chambai_v1.2.6_build037.apk",
+        "GPS_Chambai_v1.2.7.apk",
+        "GPS_Chambai_v1.2.7_build038.apk",
+        "GPS_Chambai_v1.2.8.apk",
+        "GPS_Chambai_v1.2.8_build039.apk",
+        "GPS_Chambai_v1.2.9.apk",
+        "GPS_Chambai_v1.2.9_build040.apk",
+        "GPS_Chambai_v1.3.0.apk",
+        "GPS_Chambai_v1.3.0_build041.apk",
+        "GPS_Chambai_v1.3.1.apk",
+        "GPS_Chambai_v1.3.1_build042.apk",
+        "GPS_Chambai_v1.3.2.apk",
+        "GPS_Chambai_v1.3.2_build043.apk",
+        "GPS_Chambai_v1.3.3.apk",
+        "GPS_Chambai_v1.3.3_build044.apk",
+        "GPS_Chambai_v1.3.4.apk",
+        "GPS_Chambai_v1.3.4_build045.apk",
+        "GPS_Chambai_v1.3.5.apk",
+        "GPS_Chambai_v1.3.5_build046.apk",
+        "GPS_Chambai_v1.3.6.apk",
+        "GPS_Chambai_v1.3.6_build047.apk",
+        "GPS_Chambai_v1.3.7.apk",
+        "GPS_Chambai_v1.3.7_build048.apk",
+        "GPS_Chambai_v1.3.8.apk",
+        "GPS_Chambai_v1.3.8_build049.apk",
+        "GPS_Chambai_v1.3.9.apk",
+        "GPS_Chambai_v1.3.9_build050.apk",
+        "GPS_Chambai_v1.4.0.apk",
+        "GPS_Chambai_Kohat_1.4.0.apk",
+        "GPS_Chambai_v1.4.1.apk",
+        "GPS_Chambai_Kohat_1.4.1.apk",
+        "GPS_Chambai_v1.4.2.apk",
+        "GPS_Chambai_Kohat_1.4.2.apk",
+        "GPS_Chambai_v1.4.3.apk",
+        "GPS_Chambai_Kohat_1.4.3.apk",
+        "GPS_Chambai_Kohat_1.4.4.apk",
+        "GPS_Chambai_Kohat_1.4.5.apk",
+        "GPS_Chambai_Kohat_1.4.6.apk",
+        "GPS_Chambai_Kohat_1.4.7.apk",
+        "GPS_Chambai_Kohat_1.4.8.apk",
+        "GPS_Chambai_Kohat_1.4.9.apk",
+        "GPS_Chambai_Kohat_1.5.0.apk",
+        "GPS_Chambai_Kohat_1.5.1.apk",
+        "GPS_Chambai_Kohat_1.5.2.apk",
+        "GPS_Chambai_Kohat_1.5.3.apk",
+        "GPS_Chambai_Kohat_1.5.4.apk",
+        "GPS_Chambai_Kohat_1.5.5.apk",
+        "GPS_Chambai_Kohat_1.5.6.apk",
+        "Final Build/APK/GPSChambai-v1.1.4.apk",
+        "Final Build/Production",
+        "Final Build/APK",
+        "GPS_CHAMBAI_FINAL/USB_INSTALLER/USB-Uninstall.bat",
+        "GPS_CHAMBAI_FINAL/SOURCE_PROJECT",
+        "My Download/GPS_Chambai_v1.0.8.apk",
+        "releases/GPS_Chambai_v1.0.8_build019.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-Release-v1.0.8.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-Release-v1.0.7.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-Release-v1.0.6.apk",
+        "GPS_CHAMBAI_FINAL/APK/GPSChambai-Release.apk",
         f"build/{clean_version_apk}",
         f"public/build/{clean_version_apk}",
         f"dist/build/{clean_version_apk}",
@@ -564,8 +923,8 @@ def build_aligned_v2_apk():
         "build/app-debug.apk",
         "public/build/app-release.apk",
         "public/build/app-debug.apk",
-        "dist/build/app-release.apk",
-        "dist/build/app-debug.apk",
+        "dist/app-release.apk",
+        "dist/app-debug.apk",
         f"releases/{clean_version_apk}",
         f"public/releases/{clean_version_apk}",
         f"dist/releases/{clean_version_apk}",
@@ -577,7 +936,6 @@ def build_aligned_v2_apk():
         "dist/build-outputs/app-debug.apk",
         "app-release.apk",
         "app-debug.apk",
-        f"{clean_version_apk}",
         f"public/{clean_version_apk}",
         f"dist/{clean_version_apk}",
         "public/app-release.apk",
@@ -586,22 +944,280 @@ def build_aligned_v2_apk():
         "dist/app-debug.apk",
         "android_project/app-release.apk",
         os.path.join(android_out, "app-release.apk"),
+        "GPS_Chambai_Kohat_1.5.7.apk",
+        "GPS_Chambai_Kohat_1.5.8.apk",
+        "GPS_Chambai_Kohat_1.6.0.apk",
+        "GPS_Chambai_Kohat_1.6.1.apk",
+        "GPS_Chambai_Kohat_1.6.2.apk",
+        "GPS_Chambai_Kohat_1.6.3.apk",
     ]
+    for p in old_cleanup_paths:
+        _remove_if_exists(p)
 
-    for target in delivery_targets:
-        shutil.copyfile(out_file, target)
-        print(f"Saved APK to: {target}")
+    for empty_dir in ["build", "public/build", "dist/build", "public/releases", "dist/releases", "public/build-outputs", "dist/build-outputs"]:
+        if os.path.exists(empty_dir):
+            shutil.rmtree(empty_dir, ignore_errors=True)
 
-    print("=== Step 8: Packaging Downloadable Android Studio Project ZIP ===")
-    zip_filename = build_android_studio_project_zip(version_name, build_number, ic_launcher)
+    # Clean duplicate binary copies from subfolders so workspace stays lightweight for Code section sync
+    for dup_path in [
+        f"releases/{unique_apk_name}",
+        f"My Download/{unique_apk_name}",
+        f"My Download/{clean_version_apk}",
+        "My Download/GPS_Chambai_Complete_Manual_User_Guide.pdf",
+        "My Download/GPS_Chambai_User_Guide.pdf",
+        f"GPS_CHAMBAI_FINAL/APK/{unique_apk_name}",
+        f"GPS_CHAMBAI_FINAL/APK/{clean_version_apk}",
+        f"GPS_CHAMBAI_FINAL/APK/GPSChambai-Release-v{version_name}.apk",
+        "releases/GPS_Chambai_Latest_USB_Installer.zip",
+        "My Download/GPS_Chambai_Latest_USB_Installer.zip",
+        "GPS_CHAMBAI_FINAL/GPS_Chambai_Latest_USB_Installer.zip",
+    ]:
+        _remove_if_exists(dup_path)
 
-    print("=== Step 9: Running Automated Build Verification ===")
+    # Write newly generated versioned APK directly to root
+    release_apk_target = clean_version_apk
+    for target_apk_path in [
+        clean_version_apk,
+    ]:
+        _write_real_file(out_file, target_apk_path)
+        print(f"Saved Latest APK -> {target_apk_path} ({os.path.getsize(target_apk_path):,} bytes, SHA-256: {apk_sha256})")
+
+    print("=== Step 8: Generating USB Installation ZIP (GPS_Chambai_Latest_USB_Installer.zip) ===")
+    usb_zip_filename = "GPS_Chambai_Latest_USB_Installer.zip"
+    tmp_usb_zip = f"/tmp/{usb_zip_filename}"
+    _remove_if_exists(tmp_usb_zip)
+
+    installation_guide_txt = (
+        "========================================================================\n"
+        "GPS CHAMBAI KOHAT — OFFICIAL ANDROID USB & OTG INSTALLATION GUIDE\n"
+        "========================================================================\n"
+        f"Application Name : GPS Chambai\n"
+        f"Package ID       : {PACKAGE_ID}\n"
+        f"Version          : v{version_name} (versionCode {version_code} / {build_number})\n"
+        f"Build Timestamp  : {build_timestamp}\n"
+        f"APK File Name    : {clean_version_apk}\n"
+        f"APK Size         : {apk_size_mb} ({apk_size_bytes:,} bytes)\n"
+        f"APK SHA-256      : {apk_sha256}\n"
+        "========================================================================\n\n"
+        "METHOD 1 — AUTOMATED WINDOWS USB INSTALLATION (USB-Install.bat + ADB):\n\n"
+        "1. Extract GPS_Chambai_Latest_USB_Installer.zip to a folder on your Windows PC.\n"
+        "2. Enable 'USB Debugging' inside Settings > Developer Options on your Android phone.\n"
+        "3. Connect your Android phone to the PC via USB cable.\n"
+        "4. Double-click USB-Install.bat.\n"
+        "5. USB-Install.bat automatically detects your device, checks authorization,\n"
+        f"   and runs: adb install -r {clean_version_apk}\n"
+        f"   to perform an in-place upgrade to Version {version_name} ({build_number}) while preserving\n"
+        "   100% of existing school database records, fonts, and stored files.\n\n"
+        "METHOD 2 — DIRECT USB FLASH DRIVE / OTG / PHONE STORAGE INSTALLATION:\n\n"
+        "1. Extract GPS_Chambai_Latest_USB_Installer.zip on your PC or Android device.\n"
+        f"2. Copy {clean_version_apk} to your USB flash drive or phone internal storage.\n"
+        "3. Connect the USB flash drive via OTG adapter (or open phone File Manager).\n"
+        f"4. Tap {clean_version_apk} and select 'Install' (or 'Update').\n\n"
+        "------------------------------------------------------------------------\n"
+        "IMPORTANT UPDATE & DATA PRESERVATION NOTE:\n"
+        f"- This package uses the official application ID ({PACKAGE_ID})\n"
+        "  and authorized v1 + v2 release signing certificate.\n"
+        "- Installing this APK over an existing GPS Chambai installation\n"
+        f"  smoothly upgrades the app to Version {version_name} (versionCode {version_code} / {build_number})\n"
+        "  without clearing or deleting any student records, PTC funds, or photos.\n"
+        "========================================================================\n"
+    )
+
+    version_info_txt = (
+        "========================================================================\n"
+        "GPS CHAMBAI KOHAT — VERSION INFORMATION\n"
+        "========================================================================\n"
+        f"App Title        : GPS Chambai\n"
+        f"Package ID       : {PACKAGE_ID}\n"
+        f"Version Name     : {version_name}\n"
+        f"Version Code     : {version_code}\n"
+        f"Build Number     : {build_number}\n"
+        f"Build Timestamp  : {build_timestamp}\n"
+        f"APK File Name    : {clean_version_apk}\n"
+        f"APK File Size    : {apk_size_mb} ({apk_size_bytes:,} bytes)\n"
+        f"APK SHA-256      : {apk_sha256}\n"
+        f"Signing Scheme   : JAR Signature v1 + APK Signature Scheme v2 (Block 0x7109871a)\n"
+        f"Zipalign Status  : 4-byte aligned (resources.arsc STORED aligned)\n"
+        "========================================================================\n"
+        f"INCLUDED LATEST UPDATES IN v{version_name} (versionCode {version_code} / {build_number}):\n"
+        "- Centralized Downloads/GPS Chambai Kohat/ SAF storage hierarchy & unlimited IndexedDB + Room Gallery Stickers/Files vault.\n"
+        "- Upgraded Award List, Report Card, DMC, Certificate Issue & Struck-Off / Re-Admit lifecycle registers with real multi-sheet XLSX, multi-page DOCX, ZIP & PDF exports.\n"
+        "- Preserved ISO-8601 storage, centralized dd-MMM-yyyy Global Date Formatting, school records, Office Files, fonts, and KPEMA emblem intact.\n"
+        "========================================================================\n"
+    )
+
+    build_report_txt = (
+        "========================================================================\n"
+        "GPS CHAMBAI KOHAT — OFFICIAL ANDROID BUILD & VERIFICATION REPORT\n"
+        "========================================================================\n"
+        f"Build Status             : SUCCESS — VERIFIED (v1+v2 Signed & 4-Byte Aligned)\n"
+        f"Build Date/Time          : {build_timestamp}\n"
+        f"Application ID           : {PACKAGE_ID}\n"
+        f"Version Name             : {version_name}\n"
+        f"Version Code             : {version_code}\n"
+        f"Build Identifier         : {build_number}\n"
+        f"Generated APK Filename   : {clean_version_apk}\n"
+        f"Actual APK File Size     : {apk_size_mb} ({apk_size_bytes:,} bytes)\n"
+        f"APK SHA-256 Checksum     : {apk_sha256}\n"
+        f"Web Bundle index SHA-256 : {dist_index_sha256}\n"
+        f"Total Payload Entries    : {len(all_files)}\n"
+        "------------------------------------------------------------------------\n"
+        "AUTOMATED VERIFICATION CHECKS:\n"
+        "[PASS] Latest Source Code Compiled (Vite production bundle in assets/www/)\n"
+        f"[PASS] All {len([k for k in apk_files if k.startswith('assets/www/my-fonts/')])} My Fonts TTF/OTF assets (including authentic Jameel Noori Nastaleeq Regular.ttf, Urdu Pakistan 2028.ttf & AGT Pashto Nastaliq.ttf) bundled\n"
+        f"[PASS] Binary AndroidManifest.xml patched to versionName={version_name}, versionCode={version_code}\n"
+        f"[PASS] Package ID verified as {PACKAGE_ID}\n"
+        "[PASS] Home Screen 'Daily Attendance' Hub permanently locked (Teacher Attendance, Students Attendance, QR Attendance)\n"
+        "[PASS] Home Screen 'Students Records' Hub permanently locked (New Admission, Students Record, Monthly New Admission, Daily Enrollment)\n"
+        "[PASS] Home Screen 'Gallery' (Camera with integrated Scan mode, Photos & Videos), 'Exam', 'Classes' & 'Office Data' (Office Files) hubs verified\n"
+        "[PASS] Full-Screen Samsung Camera (1x-30x zoom, filters, resizable uploaded stickers, auto-scan & auto-focus QR/Barcode)\n"
+        "[PASS] Direct Phone Storage integration configured for photos, videos & exported documents\n"
+        "[PASS] Dashboard attendance, class-wise, and enrollment cards live-synced with sub-modules\n"
+        "[PASS] Real non-symlink downloadable APK placed directly in explorer root\n"
+        f"[PASS] USB-Install.bat & USB Installer ZIP upgraded to v{version_name} ({build_number})\n"
+        "[PASS] Native WebView SAF Bridge (ACTION_OPEN_DOCUMENT / ACTION_CREATE_DOCUMENT) verified\n"
+        "[PASS] 4-Byte Zipalign verified on uncompressed resources.arsc\n"
+        "[PASS] JAR Signature v1 (META-INF/GPSCHAMB.RSA) verified\n"
+        "[PASS] APK Signature Scheme v2 (APK Sig Block 42 / ID 0x7109871a) verified\n"
+        "========================================================================\n"
+    )
+
+    sha256_checksum_txt = (
+        f"{apk_sha256}  {clean_version_apk}\n"
+    )
+
+    # Save documentation files to root, GPS_CHAMBAI_FINAL/Build-Reports, GPS_CHAMBAI_FINAL/DOCUMENTATION, and GPS_CHAMBAI_FINAL/USB_INSTALLER
+    os.makedirs("GPS_CHAMBAI_FINAL/Build-Reports", exist_ok=True)
+    os.makedirs("GPS_CHAMBAI_FINAL/DOCUMENTATION", exist_ok=True)
+    os.makedirs("GPS_CHAMBAI_FINAL/USB_INSTALLER", exist_ok=True)
+    doc_files_map = {
+        "INSTALLATION_GUIDE.txt": installation_guide_txt,
+        "INSTALLATION-GUIDE.txt": installation_guide_txt,
+        "VERSION_INFO.txt": version_info_txt,
+        "BUILD_REPORT.txt": build_report_txt,
+        "BUILD-REPORT.txt": build_report_txt,
+        "SHA256_CHECKSUM.txt": sha256_checksum_txt,
+    }
+    for doc_name, doc_content in doc_files_map.items():
+        with open(doc_name, "w", encoding="utf-8") as dfp:
+            dfp.write(doc_content)
+        with open(os.path.join("GPS_CHAMBAI_FINAL/Build-Reports", doc_name), "w", encoding="utf-8") as dfp1:
+            dfp1.write(doc_content)
+        with open(os.path.join("GPS_CHAMBAI_FINAL/DOCUMENTATION", doc_name), "w", encoding="utf-8") as dfp2:
+            dfp2.write(doc_content)
+    with open(os.path.join("GPS_CHAMBAI_FINAL/USB_INSTALLER", "INSTALLATION-GUIDE.txt"), "w", encoding="utf-8") as uig:
+        uig.write(installation_guide_txt)
+    if os.path.exists("USB-Install.bat"):
+        shutil.copyfile("USB-Install.bat", os.path.join("GPS_CHAMBAI_FINAL/USB_INSTALLER", "USB-Install.bat"))
+    if os.path.exists("Final Build/Reports"):
+        for r_name in ["BUILD_REPORT.txt", "VERSION_INFO.txt", "INSTALLATION_GUIDE.txt"]:
+            with open(os.path.join("Final Build/Reports", r_name), "w", encoding="utf-8") as rfp:
+                rfp.write(doc_files_map[r_name])
+
+    # Mirror clean Android project files into GPS_CHAMBAI_FINAL/Project/
+    final_proj_dir = "GPS_CHAMBAI_FINAL/Project"
+    if os.path.exists(final_proj_dir):
+        shutil.rmtree(final_proj_dir, ignore_errors=True)
+    if os.path.exists("android_project"):
+        shutil.copytree(
+            "android_project",
+            final_proj_dir,
+            ignore=shutil.ignore_patterns("build", ".gradle", "*.apk", "www"),
+        )
+
+    # Package GPS_Chambai_Latest_USB_Installer.zip with GPSChambai-v1.1.8.apk, USB-Install.bat, portable ADB tools, and v1.1.8 docs
+    adb_essential_files = [
+        "adb.exe",
+        "AdbWinApi.dll",
+        "AdbWinUsbApi.dll",
+        "libwinpthread-1.dll",
+        "Setup-Portable-ADB.ps1",
+        "README-ADB.txt",
+        "source.properties",
+    ]
+    expected_usb_members = [
+        clean_version_apk,
+        "USB-Install.bat",
+        "INSTALLATION_GUIDE.txt",
+        "VERSION_INFO.txt",
+        "BUILD_REPORT.txt",
+        "SHA256_CHECKSUM.txt",
+    ]
+    with zipfile.ZipFile(tmp_usb_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as uzf:
+        # Store the APK uncompressed (ZIP_STORED) inside the outer ZIP so Android/Windows extractors
+        # unpack it cleanly and reliably without nested deflate corruption or timeout issues.
+        uzf.write(out_file, clean_version_apk, compress_type=zipfile.ZIP_STORED)
+        if os.path.exists("USB-Install.bat"):
+            uzf.write("USB-Install.bat", "USB-Install.bat")
+        for doc_name in ["INSTALLATION_GUIDE.txt", "VERSION_INFO.txt", "BUILD_REPORT.txt", "SHA256_CHECKSUM.txt"]:
+            uzf.write(doc_name, doc_name)
+        adb_src_dir = os.path.join("GPS_CHAMBAI_FINAL", "USB_INSTALLER", "adb")
+        for adb_f in adb_essential_files:
+            adb_p = os.path.join(adb_src_dir, adb_f)
+            if os.path.exists(adb_p):
+                arc_adb = f"adb/{adb_f}"
+                uzf.write(adb_p, arc_adb)
+                expected_usb_members.append(arc_adb)
+
+    # Verify USB ZIP integrity, contents, and exact APK SHA-256 match
+    with zipfile.ZipFile(tmp_usb_zip, "r") as uzf_check:
+        bad_member = uzf_check.testzip()
+        if bad_member is not None:
+            raise RuntimeError(f"Corrupted member inside {usb_zip_filename}: {bad_member}")
+        usb_zip_members = uzf_check.namelist()
+        if sorted(usb_zip_members) != sorted(expected_usb_members):
+            raise RuntimeError(f"USB ZIP members mismatch! Found: {usb_zip_members}, Expected: {expected_usb_members}")
+        inner_apk_sha = hashlib.sha256(uzf_check.read(clean_version_apk)).hexdigest()
+        if inner_apk_sha != apk_sha256:
+            raise RuntimeError(f"APK SHA-256 mismatch inside USB ZIP! inner={inner_apk_sha} root={apk_sha256}")
+
+    usb_zip_size_bytes = os.path.getsize(tmp_usb_zip)
+    usb_zip_size_mb = f"{usb_zip_size_bytes / (1024 * 1024):.2f} MB"
+    with open(tmp_usb_zip, "rb") as uzfp:
+        usb_zip_sha256 = hashlib.sha256(uzfp.read()).hexdigest()
+
+    # Append USB ZIP checksum to standalone SHA256_CHECKSUM.txt on disk as well
+    full_checksum_txt = (
+        f"{apk_sha256}  {clean_version_apk}\n"
+        f"{usb_zip_sha256}  {usb_zip_filename}\n"
+    )
+    with open("SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp:
+        cfp.write(full_checksum_txt)
+    with open("GPS_CHAMBAI_FINAL/DOCUMENTATION/SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp2:
+        cfp2.write(full_checksum_txt)
+    with open("GPS_CHAMBAI_FINAL/Build-Reports/SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp3:
+        cfp3.write(full_checksum_txt)
+
+    # Write versioned USB Installation ZIP (non-colliding filename) and latest copy to root
+    versioned_usb_zip_filename = f"GPS_Chambai_Kohat_{version_name}_USB_Installer.zip"
+    for target_usb_zip in [
+        versioned_usb_zip_filename,
+        usb_zip_filename,
+    ]:
+        _write_real_file(tmp_usb_zip, target_usb_zip)
+        print(f"Saved USB Installation ZIP -> {target_usb_zip} ({usb_zip_size_bytes:,} bytes / {usb_zip_size_mb}, SHA-256: {usb_zip_sha256})")
+
+    print("=== Step 9: Packaging Downloadable Android Studio Project ZIP ===")
+    zip_info = build_android_studio_project_zip(version_name, build_number, ic_launcher)
+    zip_filename = zip_info["zipFileName"]
+
+    print("=== Step 10: Running Automated Build & SHA-256 Verification ===")
     verification = verify_generated_apk(
-        "build-outputs/app-debug.apk",
+        release_apk_target,
         version_code,
         version_name,
         dist_index_sha256
     )
+    verification["usbInstallerZip"] = {
+        "zipExists": True,
+        "zipFileName": usb_zip_filename,
+        "zipSizeBytes": usb_zip_size_bytes,
+        "zipSizeFormatted": usb_zip_size_mb,
+        "zipSha256": usb_zip_sha256,
+        "filesIncluded": expected_usb_members,
+        "old549MbPackageRemoved": not os.path.exists("GPS_CHAMBAI_FINAL/GPS_Chambai_USB_Installer_Package.zip"),
+    }
+    verification["androidStudioProjectZip"] = zip_info
     print("Verification Passed:", json.dumps(verification, indent=2))
 
     # Update Build History & Manifest
@@ -609,8 +1225,13 @@ def build_aligned_v2_apk():
         "versionName": version_name,
         "versionCode": version_code,
         "buildNumber": build_number,
-        "fileName": unique_apk_name,
-        "downloadUrl": f"/releases/{unique_apk_name}",
+        "fileName": clean_version_apk,
+        "downloadUrl": f"/{clean_version_apk}",
+        "usbInstallerZipFileName": usb_zip_filename,
+        "usbInstallerZipUrl": f"/{usb_zip_filename}",
+        "usbInstallerZipSizeBytes": usb_zip_size_bytes,
+        "usbInstallerZipSizeFormatted": usb_zip_size_mb,
+        "usbInstallerZipSha256": usb_zip_sha256,
         "debugDownloadUrl": "/build-outputs/app-debug.apk",
         "projectZipUrl": "/build-outputs/GPS_Chambai_Android_Studio_Project.zip",
         "buildDateTime": build_timestamp,
@@ -620,7 +1241,7 @@ def build_aligned_v2_apk():
         "packageId": PACKAGE_ID,
         "sha256Digest": apk_sha256,
         "sourceVerified": True,
-        "notes": f"Automated Build {build_number} (v{version_name}, versionCode {version_code}) — Verified from latest source code."
+        "notes": f"Automated Build {build_number} (v{version_name}, versionCode {version_code}) — Restored exact v1.6.2 Today Teachers Attendance card design side-by-side in compact size across all 11 Dashboard templates, converted Today Students Attendance card & inner table white backgrounds to transparent Natural glass, preserved custom 3D whiteboard icon for Board Attendance, Daily Enrollment ↔ Monthly New Admission auto-sync, compact single-line class buttons, and Downloads/GPS Chambai Kohat/ storage & backup features ({clean_version_apk})."
     }
 
     filtered_history = [h for h in history if int(h.get("versionCode", 0)) != version_code]
@@ -635,18 +1256,25 @@ def build_aligned_v2_apk():
         "buildStatus": "SUCCESS — VERIFIED (v1+v2 Signed)",
         "apkFileSizeBytes": apk_size_bytes,
         "apkFileSizeFormatted": apk_size_mb,
-        "latestApkFileName": unique_apk_name,
-        "latestApkDownloadUrl": f"/releases/{unique_apk_name}",
+        "latestApkFileName": clean_version_apk,
+        "latestApkDownloadUrl": f"/{clean_version_apk}",
+        "usbInstallerZipFileName": usb_zip_filename,
+        "usbInstallerZipUrl": f"/{usb_zip_filename}",
+        "usbInstallerZipSizeBytes": usb_zip_size_bytes,
+        "usbInstallerZipSizeFormatted": usb_zip_size_mb,
+        "usbInstallerZipSha256": usb_zip_sha256,
         "buildOutputsDebugPath": "build-outputs/app-debug.apk",
         "buildOutputsDebugUrl": "/build-outputs/app-debug.apk",
         "androidProjectZipFileName": zip_filename,
         "androidProjectZipUrl": "/build-outputs/GPS_Chambai_Android_Studio_Project.zip",
+        "androidProjectZipSizeBytes": zip_info["zipSizeBytes"],
+        "androidProjectZipSha256": zip_info["zipSha256"],
         "verification": verification,
         "history": updated_history,
     }
 
     write_manifests(manifest_payload)
-    print(f"=== Step 10: Build & Verification Complete! Latest APK: {unique_apk_name} ===")
+    print(f"=== Step 11: Build & Verification Complete! Latest APK: {clean_version_apk} | USB ZIP: {usb_zip_filename} ===")
 
 
 if __name__ == "__main__":

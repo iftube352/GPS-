@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -15,6 +15,7 @@ import {
   Eye,
   FileText,
   Calendar,
+  CreditCard,
 } from 'lucide-react';
 import { StaffMember } from '../../../types';
 import { StorageService } from '../../../services/storage';
@@ -24,15 +25,20 @@ import {
   exportAndSaveWordDoc,
   readFileAsDataUrl,
 } from '../../../services/printAndFileService';
-import { ViewModeToggle, useViewMode } from '../../common/ViewModeToggle';
+import { useViewMode } from '../../common/ViewModeToggle';
+import { TeacherIdCardModal } from './TeacherIdCardModal';
+import {
+  buildTeacherQrPayload,
+  getOfflineStaffAvatarDataUrl,
+  resolveStaffAvatarSrc,
+} from '../../../services/teacherIdCardService';
+import { FormattedDateInput } from '../../common/FormattedDateInput';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface TeacherStaffDirectoryViewProps {
   onBack: () => void;
   lang: 'en' | 'ur';
 }
-
-const DEFAULT_STAFF_AVATAR =
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=300';
 
 export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps> = ({
   onBack,
@@ -41,13 +47,14 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
   const [staffList, setStaffList] = useState<StaffMember[]>(() =>
     StorageService.getOfficialTeachers()
   );
-  const [viewMode, setViewMode] = useViewMode('staff_attendance_directory');
+  const [viewMode] = useViewMode('staff_attendance_directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<Partial<StaffMember>>({});
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  const [idCardStaff, setIdCardStaff] = useState<StaffMember | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,6 +62,11 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
   const refreshList = () => {
     setStaffList(StorageService.getOfficialTeachers());
   };
+
+  useEffect(() => {
+    window.addEventListener('gps-staff-updated', refreshList);
+    return () => window.removeEventListener('gps-staff-updated', refreshList);
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -95,17 +107,20 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
       cnic: '',
       personalNo: '',
       qualification: '',
-      joiningDate: new Date().toISOString().split('T')[0],
+      joiningDate: DateFormatter.todayIso(),
       phone: '',
       gender: 'Male',
       status: 'Active',
-      photoUrl: DEFAULT_STAFF_AVATAR,
+      photoUrl: '',
     });
     setIsEditModalOpen(true);
   };
 
   const handleOpenEditModal = (staff: StaffMember) => {
-    setEditingStaff({ ...staff });
+    setEditingStaff({
+      ...staff,
+      photoUrl: staff.photoUrl && !staff.photoUrl.includes('unsplash.com') ? staff.photoUrl : '',
+    });
     setIsEditModalOpen(true);
     setSelectedStaff(null);
   };
@@ -146,21 +161,28 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
       return;
     }
 
+    const staffId = editingStaff.id || `staff-${Date.now()}`;
     const newStaff: StaffMember = {
-      id: editingStaff.id || `staff-${Date.now()}`,
+      ...editingStaff,
+      id: staffId,
       name: editingStaff.name.trim(),
       urduName: editingStaff.urduName?.trim() || '',
+      fatherName: editingStaff.fatherName?.trim() || '',
       designation: editingStaff.designation?.trim() || 'PST • BPS-12',
       bps: Number(editingStaff.bps) || 12,
       cnic: editingStaff.cnic?.trim() || '14301-0000000-0',
       personalNo: editingStaff.personalNo?.trim() || '',
       qualification: editingStaff.qualification?.trim() || '',
-      joiningDate: editingStaff.joiningDate || new Date().toISOString().split('T')[0],
+      joiningDate: editingStaff.joiningDate || DateFormatter.todayIso(),
       phone: editingStaff.phone?.trim() || '',
       contactNo: editingStaff.phone?.trim() || '',
       gender: editingStaff.gender || 'Male',
       status: editingStaff.status || 'Active',
-      photoUrl: editingStaff.photoUrl || DEFAULT_STAFF_AVATAR,
+      photoUrl:
+        editingStaff.photoUrl && !editingStaff.photoUrl.includes('unsplash.com')
+          ? editingStaff.photoUrl
+          : '',
+      qrToken: buildTeacherQrPayload({ id: staffId, personalNo: editingStaff.personalNo?.trim() || '' }),
       address: editingStaff.address || 'Kohat',
       department: editingStaff.department || 'Primary Teaching',
       staffCategory: editingStaff.staffCategory || 'PST',
@@ -263,18 +285,18 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
   const teacherAttendanceHistory = StorageService.getTeacherAttendance();
 
   return (
-    <div className="min-h-full bg-[#f4f7f5] text-slate-900 p-4 space-y-4 animate-fade-in pb-16">
+    <div className="min-h-full bg-transparent text-slate-900 dark:text-slate-100 p-4 space-y-4 animate-fade-in pb-16">
       {/* Top Header Bar (Image 009) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
+      <div className="gps-module-header pt-1">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="w-9 h-9 rounded-full bg-white hover:bg-slate-100 flex items-center justify-center shadow-xs border border-slate-200 transition-all"
+            className="gps-btn-icon bg-white hover:bg-slate-100 border-slate-200 text-slate-800 shadow-xs"
             aria-label="Back"
           >
-            <ArrowLeft size={19} className="text-slate-800" />
+            <ArrowLeft size={16} />
           </button>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-none">
               {lang === 'ur' ? 'اساتذہ و عملہ' : 'Staff'}
             </h1>
@@ -285,12 +307,10 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
         </div>
 
         {/* Action Buttons: View Toggle, Add Staff, Print, PDF, Word */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ViewModeToggle mode={viewMode} onChange={setViewMode} />
-
+        <div className="gps-btn-toolbar w-full sm:w-auto">
           <button
             onClick={handleOpenAddModal}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs"
             title="Add New Staff Member"
           >
             <Plus size={15} />
@@ -299,24 +319,27 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
 
           <button
             onClick={handlePrintStaffDirectory}
-            className="p-2 rounded-xl bg-white border border-slate-200 shadow-xs text-slate-700 hover:bg-slate-100"
+            className="gps-btn-icon bg-white border-slate-200 shadow-xs text-slate-700 hover:bg-slate-100"
             title="Print Staff Directory"
+            aria-label="Print Staff Directory"
           >
             <Printer size={16} />
           </button>
 
           <button
             onClick={handleSavePdfDirectory}
-            className="p-2 rounded-xl bg-white border border-slate-200 shadow-xs text-slate-700 hover:bg-slate-100"
+            className="gps-btn-icon bg-white border-slate-200 shadow-xs text-slate-700 hover:bg-slate-100"
             title="Download PDF"
+            aria-label="Download PDF"
           >
             <Download size={16} />
           </button>
 
           <button
             onClick={handleSaveWordDirectory}
-            className="p-2 rounded-xl bg-white border border-slate-200 shadow-xs text-slate-700 hover:bg-slate-100"
+            className="gps-btn-icon bg-white border-slate-200 shadow-xs text-slate-700 hover:bg-slate-100"
             title="Export Word Doc"
+            aria-label="Export Word Doc"
           >
             <FileText size={16} />
           </button>
@@ -383,11 +406,11 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                     className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
                   >
                     <img
-                      src={staff.photoUrl}
+                      src={resolveStaffAvatarSrc(staff)}
                       alt={staff.name}
                       className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500/20 shrink-0"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = DEFAULT_STAFF_AVATAR;
+                        (e.target as HTMLImageElement).src = getOfflineStaffAvatarDataUrl(staff.name);
                       }}
                     />
                     <div className="min-w-0">
@@ -403,34 +426,46 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                     </div>
                   </div>
 
-                  {/* Actions: Preview Photo, Edit, Delete, Chevron */}
-                  <div className="flex items-center gap-1 shrink-0">
+                  {/* Actions: ID Card, Preview Photo, Edit, Delete, Chevron */}
+                  <div className="gps-icon-bar shrink-0">
                     <button
-                      onClick={() => setPreviewPhotoUrl(staff.photoUrl || DEFAULT_STAFF_AVATAR)}
-                      className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors"
-                      title="Preview Staff Photo"
+                      onClick={() => setIdCardStaff(staff)}
+                      className="gps-btn-icon bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                      title="Teacher Service ID Card & QR"
+                      aria-label="Teacher Service ID Card"
                     >
-                      <Eye size={15} />
+                      <CreditCard size={16} />
+                    </button>
+                    <button
+                      onClick={() => setPreviewPhotoUrl(resolveStaffAvatarSrc(staff))}
+                      className="gps-btn-icon bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-600 border-slate-200"
+                      title="Preview Staff Photo"
+                      aria-label="Preview Staff Photo"
+                    >
+                      <Eye size={16} />
                     </button>
                     <button
                       onClick={() => handleOpenEditModal(staff)}
-                      className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 hover:text-emerald-700 transition-colors"
+                      className="gps-btn-icon bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-slate-200"
                       title="Edit Staff Member & Photo"
+                      aria-label="Edit Staff Member"
                     >
-                      <Edit2 size={15} />
+                      <Edit2 size={16} />
                     </button>
                     <button
                       onClick={() => setIsDeletingId(staff.id)}
-                      className="p-1.5 rounded-xl hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
+                      className="gps-btn-icon bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border-slate-200"
                       title="Delete Staff Member"
+                      aria-label="Delete Staff Member"
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={16} />
                     </button>
                     <button
                       onClick={() => setSelectedStaff(staff)}
-                      className="p-1 text-slate-400 hover:text-slate-700"
+                      className="gps-btn-icon bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700 border-transparent"
+                      aria-label="View Staff Details"
                     >
-                      <ChevronRight size={18} />
+                      <ChevronRight size={16} />
                     </button>
                   </div>
                 </div>
@@ -457,7 +492,8 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               </span>
               <button
                 onClick={() => setSelectedStaff(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-slate-200"
+                className="gps-btn-icon bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -465,9 +501,9 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
 
             <div className="flex items-center gap-4">
               <img
-                src={selectedStaff.photoUrl}
+                src={resolveStaffAvatarSrc(selectedStaff)}
                 alt={selectedStaff.name}
-                onClick={() => setPreviewPhotoUrl(selectedStaff.photoUrl || DEFAULT_STAFF_AVATAR)}
+                onClick={() => setPreviewPhotoUrl(resolveStaffAvatarSrc(selectedStaff))}
                 className="w-16 h-16 rounded-full object-cover border-2 border-emerald-600 shadow-sm cursor-pointer"
                 title="Click to Preview Full Photo"
               />
@@ -481,26 +517,33 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                 <p className="text-xs font-mono text-slate-500 mt-0.5">
                   CNIC: {selectedStaff.cnic}
                 </p>
-                <div className="flex items-center gap-1.5 mt-2">
+                <div className="gps-btn-toolbar mt-2">
+                  <button
+                    onClick={() => setIdCardStaff(selectedStaff)}
+                    className="gps-btn gps-btn-sm bg-[#05583a] hover:bg-emerald-800 text-white border-[#05583a]"
+                  >
+                    <CreditCard size={14} />
+                    <span>ID Card &amp; QR</span>
+                  </button>
                   <button
                     onClick={() =>
-                      setPreviewPhotoUrl(selectedStaff.photoUrl || DEFAULT_STAFF_AVATAR)
+                      setPreviewPhotoUrl(resolveStaffAvatarSrc(selectedStaff))
                     }
-                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-black text-slate-700 flex items-center gap-1"
+                    className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
                   >
-                    <Eye size={11} />
+                    <Eye size={14} />
                     <span>Preview Photo</span>
                   </button>
                   <button
                     onClick={() =>
                       handleDownloadStaffPhoto(
-                        selectedStaff.photoUrl || DEFAULT_STAFF_AVATAR,
+                        resolveStaffAvatarSrc(selectedStaff),
                         selectedStaff.name
                       )
                     }
-                    className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[10px] font-black text-emerald-800 flex items-center gap-1"
+                    className="gps-btn gps-btn-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
                   >
-                    <Download size={11} />
+                    <Download size={14} />
                     <span>Download Photo</span>
                   </button>
                 </div>
@@ -522,7 +565,7 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                 <span className="block text-[10px] font-bold text-slate-400">Joining Date</span>
-                <span className="font-bold text-slate-800">{selectedStaff.joiningDate || '—'}</span>
+                <span className="font-bold text-slate-800">{DateFormatter.format(selectedStaff.joiningDate)}</span>
               </div>
               <div className="col-span-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                 <span className="block text-[10px] font-bold text-slate-400">Contact / Phone</span>
@@ -550,7 +593,7 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                       className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 text-[11px]"
                     >
                       <span className="font-bold text-slate-700">
-                        {dayRec.dayName}, {dayRec.monthLabel} {dayRec.dayNumber} ({dayRec.date})
+                        {dayRec.dayName}, {DateFormatter.format(dayRec.date)}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
@@ -571,27 +614,27 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               </div>
             </div>
 
-            <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-              <div className="flex items-center gap-2">
+            <div className="pt-2 border-t border-slate-100 gps-btn-toolbar justify-between">
+              <div className="gps-btn-toolbar">
                 <button
                   onClick={() => handleOpenEditModal(selectedStaff)}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black flex items-center gap-1.5"
+                  className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
                 >
-                  <Edit2 size={13} />
+                  <Edit2 size={14} />
                   <span>Edit &amp; Replace Photo</span>
                 </button>
                 <button
                   onClick={() => setIsDeletingId(selectedStaff.id)}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black flex items-center gap-1"
+                  className="gps-btn gps-btn-sm bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={14} />
                   <span>Delete</span>
                 </button>
               </div>
 
               <button
                 onClick={() => setSelectedStaff(null)}
-                className="px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                className="gps-btn gps-btn-sm bg-slate-900 hover:bg-slate-800 text-white border-slate-900"
               >
                 Close
               </button>
@@ -616,9 +659,10 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               </span>
               <button
                 onClick={() => setPreviewPhotoUrl(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"
+                className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-200"
+                aria-label="Close"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
             <img
@@ -626,17 +670,17 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               alt="Staff Full Preview"
               className="w-full h-72 object-cover rounded-2xl border border-slate-200"
             />
-            <div className="flex justify-end gap-2">
+            <div className="gps-btn-row">
               <button
                 onClick={() => handleDownloadStaffPhoto(previewPhotoUrl, 'Staff')}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5"
+                className="gps-btn bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
               >
-                <Download size={14} />
+                <Download size={15} />
                 <span>Download Photo</span>
               </button>
               <button
                 onClick={() => setPreviewPhotoUrl(null)}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-black"
+                className="gps-btn bg-slate-900 hover:bg-slate-800 text-white border-slate-900"
               >
                 Close
               </button>
@@ -657,7 +701,8 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               </h3>
               <button
                 onClick={() => setIsEditModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200"
+                className="gps-btn-icon bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -665,16 +710,14 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
 
             <form onSubmit={handleSaveStaff} className="space-y-3.5 text-xs">
               {/* Photo Upload Section with Preview, Replace, Remove, Download */}
-              <div className="flex items-center gap-4 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 bg-slate-50 p-3 rounded-2xl border border-slate-200">
                 <img
-                  src={editingStaff.photoUrl || DEFAULT_STAFF_AVATAR}
+                  src={resolveStaffAvatarSrc(editingStaff)}
                   alt="Avatar Preview"
-                  onClick={() =>
-                    setPreviewPhotoUrl(editingStaff.photoUrl || DEFAULT_STAFF_AVATAR)
-                  }
+                  onClick={() => setPreviewPhotoUrl(resolveStaffAvatarSrc(editingStaff))}
                   className="w-16 h-16 rounded-full object-cover border-2 border-emerald-600 shadow-xs shrink-0 cursor-pointer"
                 />
-                <div className="space-y-1.5 flex-1">
+                <div className="space-y-1.5 flex-1 min-w-0">
                   <div className="font-bold text-slate-800">
                     Staff Photo (Saved in GPS Chambai/Staff Data/Staff Photos)
                   </div>
@@ -685,36 +728,34 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                     onChange={handlePhotoUpload}
                     className="hidden"
                   />
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="gps-btn-toolbar">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-black flex items-center gap-1.5 hover:bg-emerald-700 shadow-2xs"
+                      className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-2xs"
                     >
-                      <Camera size={13} />
+                      <Camera size={14} />
                       <span>Upload / Replace Photo</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setPreviewPhotoUrl(editingStaff.photoUrl || DEFAULT_STAFF_AVATAR)
-                      }
-                      className="px-2.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 flex items-center gap-1"
+                      onClick={() => setPreviewPhotoUrl(resolveStaffAvatarSrc(editingStaff))}
+                      className="gps-btn gps-btn-sm bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
                     >
-                      <Eye size={12} />
+                      <Eye size={14} />
                       <span>Preview</span>
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         handleDownloadStaffPhoto(
-                          editingStaff.photoUrl || DEFAULT_STAFF_AVATAR,
+                          resolveStaffAvatarSrc(editingStaff),
                           editingStaff.name || 'Staff'
                         )
                       }
-                      className="px-2.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 flex items-center gap-1"
+                      className="gps-btn gps-btn-sm bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
                     >
-                      <Download size={12} />
+                      <Download size={14} />
                       <span>Download</span>
                     </button>
                     <button
@@ -722,10 +763,10 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                       onClick={() =>
                         setEditingStaff((prev) => ({
                           ...prev,
-                          photoUrl: DEFAULT_STAFF_AVATAR,
+                          photoUrl: '',
                         }))
                       }
-                      className="px-2.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 font-bold hover:bg-rose-50"
+                      className="gps-btn gps-btn-sm bg-white border-rose-200 text-rose-600 hover:bg-rose-50"
                     >
                       Remove Photo
                     </button>
@@ -852,11 +893,10 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
                   <label className="block font-black text-slate-700 mb-1">
                     Joining Date (تاریخ تقرری)
                   </label>
-                  <input
-                    type="date"
+                  <FormattedDateInput
                     value={editingStaff.joiningDate || ''}
-                    onChange={(e) =>
-                      setEditingStaff((prev) => ({ ...prev, joiningDate: e.target.value }))
+                    onChange={(iso) =>
+                      setEditingStaff((prev) => ({ ...prev, joiningDate: iso }))
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold outline-none focus:border-emerald-600"
                   />
@@ -896,17 +936,17 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
               </div>
 
               {/* Form Buttons */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-100 gps-btn-row">
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50"
+                  className="gps-btn border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-md"
+                  className="gps-btn bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-md"
                 >
                   Save Staff Member
                 </button>
@@ -929,16 +969,16 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
             <p className="text-xs text-slate-500">
               Are you sure you want to remove this staff member from GPS Chambai record?
             </p>
-            <div className="flex items-center justify-center gap-2 pt-2">
+            <div className="gps-btn-row pt-2">
               <button
                 onClick={() => setIsDeletingId(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="gps-btn border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
               >
                 Cancel
               </button>
               <button
                 onClick={() => handleDeleteStaff(isDeletingId)}
-                className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-black shadow-xs hover:bg-rose-700"
+                className="gps-btn bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-xs"
               >
                 Yes, Delete
               </button>
@@ -946,6 +986,15 @@ export const TeacherStaffDirectoryView: React.FC<TeacherStaffDirectoryViewProps>
           </div>
         </div>
       )}
+
+      {/* Official KP Service Identity Card & QR Modal */}
+      <TeacherIdCardModal
+        isOpen={Boolean(idCardStaff)}
+        staff={idCardStaff}
+        onClose={() => setIdCardStaff(null)}
+        onSaved={() => refreshList()}
+        lang={lang}
+      />
     </div>
   );
 };

@@ -12,9 +12,11 @@ import {
   Sparkles,
   ArrowRight
 } from 'lucide-react';
-import { Student, SchoolClass, Language, AttendanceRecord } from '../../../types';
+import { Student, SchoolClass, Language } from '../../../types';
 import { translations } from '../../../i18n/translations';
 import { StorageService } from '../../../services/storage';
+import { markStudentQrPresent } from '../../../services/attendanceRegisterService';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface QrAttendanceScannerModalProps {
   isOpen: boolean;
@@ -101,28 +103,23 @@ export const QrAttendanceScannerModal: React.FC<QrAttendanceScannerModalProps> =
       return;
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = DateFormatter.todayIso();
     const timeFormatted = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    // Check if attendance already recorded today
-    const existingAttendance = StorageService.getAttendance();
-    const alreadyRec = existingAttendance.find(
-      a => a.studentId === matchedStudent.id && a.date === todayStr && a.status === 'Present'
+    const targetClass = classes.find(c => c.id === matchedStudent.classId);
+    const qrRes = markStudentQrPresent(
+      matchedStudent,
+      todayStr,
+      `QR Scanned at ${timeFormatted}`
     );
 
-    const targetClass = classes.find(c => c.id === matchedStudent.classId);
+    if (!qrRes.ok) {
+      playChime(false);
+      setCameraError(qrRes.error || 'Attendance marking is disabled on Sundays/Holidays.');
+      setTimeout(() => setCameraError(null), 3500);
+      return;
+    }
 
-    // Save attendance as Present
-    const newRecord: AttendanceRecord = {
-      id: `att-${matchedStudent.id}-${todayStr}`,
-      studentId: matchedStudent.id,
-      classId: matchedStudent.classId,
-      date: todayStr,
-      status: 'Present',
-      notes: `QR Scanned at ${timeFormatted}`
-    };
-
-    StorageService.saveAttendanceRecord(newRecord);
     onAttendanceUpdated();
 
     playChime(true);
@@ -130,10 +127,10 @@ export const QrAttendanceScannerModal: React.FC<QrAttendanceScannerModalProps> =
       student: matchedStudent,
       schoolClass: targetClass,
       timestamp: timeFormatted,
-      alreadyMarked: !!alreadyRec
+      alreadyMarked: qrRes.alreadyMarked
     });
 
-    if (!alreadyRec) {
+    if (!qrRes.alreadyMarked) {
       setSessionScannedList(prev => [
         { student: matchedStudent, timestamp: timeFormatted },
         ...prev.filter(item => item.student.id !== matchedStudent.id)
@@ -234,9 +231,10 @@ export const QrAttendanceScannerModal: React.FC<QrAttendanceScannerModalProps> =
               stopCamera();
               onClose();
             }}
-            className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-700/60 transition-colors"
+            className="gps-btn-icon bg-white/15 hover:bg-white/25 text-white border-white/20"
+            aria-label="Close"
           >
-            <X className="w-5 h-5" />
+            <X size={16} />
           </button>
         </div>
 
@@ -393,7 +391,7 @@ export const QrAttendanceScannerModal: React.FC<QrAttendanceScannerModalProps> =
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
+        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
           <span className="text-slate-500">
             Govt. Primary School Chambai Automated Gate Attendance
           </span>
@@ -402,7 +400,7 @@ export const QrAttendanceScannerModal: React.FC<QrAttendanceScannerModalProps> =
               stopCamera();
               onClose();
             }}
-            className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold"
+            className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-white border-slate-800"
           >
             {t.close}
           </button>

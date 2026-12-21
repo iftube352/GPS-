@@ -104,6 +104,52 @@ interface SchoolDao {
 
     @Delete
     suspend fun deleteGalleryItem(item: GalleryEntity)
+
+    // Certificates
+    @Query("SELECT * FROM certificates ORDER BY issueDate DESC")
+    fun getAllCertificates(): Flow<List<CertificateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCertificate(cert: CertificateEntity): Long
+
+    // Staff Attendance
+    @Query("SELECT * FROM staff_attendance WHERE date = :date")
+    fun getStaffAttendanceForDate(date: String): Flow<List<StaffAttendanceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStaffAttendance(records: List<StaffAttendanceEntity>)
+
+    // PTC Transactions & Grant Allocations
+    @Query("SELECT * FROM ptc_transactions ORDER BY date DESC")
+    fun getAllPtcTransactions(): Flow<List<PtcTransactionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPtcTransaction(tx: PtcTransactionEntity): Long
+
+    @Query("SELECT * FROM grant_allocations ORDER BY allocatedDate DESC")
+    fun getAllGrantAllocations(): Flow<List<GrantAllocationEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGrantAllocation(allocation: GrantAllocationEntity): Long
+
+    // Vault Folders & Files (Persistent Media/Sticker Storage)
+    @Query("SELECT * FROM vault_folders ORDER BY createdAt ASC")
+    fun getAllVaultFolders(): Flow<List<VaultFolderEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVaultFolder(folder: VaultFolderEntity)
+
+    @Query("DELETE FROM vault_folders WHERE id = :id")
+    suspend fun deleteVaultFolderById(id: String)
+
+    @Query("SELECT * FROM vault_files ORDER BY createdAt DESC")
+    fun getAllVaultFiles(): Flow<List<VaultFileEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVaultFile(file: VaultFileEntity)
+
+    @Query("DELETE FROM vault_files WHERE id = :id")
+    suspend fun deleteVaultFileById(id: String)
 }
 
 @Database(
@@ -117,9 +163,15 @@ interface SchoolDao {
         LessonPlanEntity::class,
         TimetableEntity::class,
         StaffEntity::class,
-        GalleryEntity::class
+        GalleryEntity::class,
+        CertificateEntity::class,
+        StaffAttendanceEntity::class,
+        PtcTransactionEntity::class,
+        GrantAllocationEntity::class,
+        VaultFolderEntity::class,
+        VaultFileEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -129,6 +181,45 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `staff` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `designation` TEXT NOT NULL, `bps` TEXT NOT NULL, `cnic` TEXT NOT NULL, `phone` TEXT NOT NULL, `joiningDate` TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `gallery` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `imageUri` TEXT NOT NULL, `date` TEXT NOT NULL)"
+                )
+            }
+        }
+
+        private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `certificates` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `studentId` INTEGER NOT NULL, `admissionNo` TEXT NOT NULL, `studentName` TEXT NOT NULL, `fatherName` TEXT NOT NULL, `certificateType` TEXT NOT NULL, `issueDate` TEXT NOT NULL, `fileNo` TEXT NOT NULL, `classAtIssue` TEXT NOT NULL, `remarks` TEXT)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `staff_attendance` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `staffId` INTEGER NOT NULL, `date` TEXT NOT NULL, `status` TEXT NOT NULL, `notes` TEXT)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ptc_transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` TEXT NOT NULL, `fundType` TEXT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `voucherNo` TEXT NOT NULL, `description` TEXT, `approvedBy` TEXT)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `grant_allocations` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `financialPeriod` TEXT NOT NULL, `allocatedDate` TEXT NOT NULL, `eligibleClassesCount` INTEGER NOT NULL, `activeStudentsCount` INTEGER NOT NULL, `consumableRate` REAL NOT NULL, `prettyRepairRate` REAL NOT NULL, `capitationRate` REAL NOT NULL, `consumableGrantAmount` REAL NOT NULL, `prettyRepairGrantAmount` REAL NOT NULL, `capitationGrantAmount` REAL NOT NULL, `totalAllocatedGrants` REAL NOT NULL, `availableFundBefore` REAL NOT NULL, `remainingBalanceAfter` REAL NOT NULL, `status` TEXT NOT NULL)"
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `vault_folders` (`id` TEXT NOT NULL PRIMARY KEY, `name` TEXT NOT NULL, `color` TEXT NOT NULL, `kind` TEXT NOT NULL, `section` TEXT NOT NULL, `parentId` TEXT, `isBuiltIn` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `vault_files` (`id` TEXT NOT NULL PRIMARY KEY, `folderId` TEXT NOT NULL, `name` TEXT NOT NULL, `fileName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `extension` TEXT NOT NULL, `fileKind` TEXT NOT NULL, `assetRole` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `localPath` TEXT, `checksum` TEXT, `isBuiltIn` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -136,6 +227,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "gps_chambai_db"
                 )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(DatabaseCallback())
                 .build()
                 INSTANCE = instance

@@ -1,0 +1,37 @@
+================================================================================
+GPS CHAMBAI KOHAT — FONT INTEGRATION & TYPOGRAPHY SYSTEM REPORT (v1.1.3)
+================================================================================
+Date/Time : 2026-11-28 12:27:04 UTC
+Package   : pk.edu.gpschambai.schoolapp
+Version   : 1.1.3 (versionCode 24 / build024)
+--------------------------------------------------------------------------------
+1. FOUR NEWLY INTEGRATED FONTS (MOVED TO My Fonts/)
+   - My Fonts/Blogger Sans-Bold.ttf                (168,008 bytes, TTF, English)
+   - My Fonts/Blogger Sans.ttf.ttf                 (160,432 bytes, TTF, English)
+   - My Fonts/Jameel Noori Nastaleeq Regular.ttf   (10,784,980 bytes, TTF, Urdu/RTL)
+   - My Fonts/Urdu (Pakistan) 26.ttf               (14,158,808 bytes, TTF, Urdu/RTL)
+
+2. MY FONTS FOLDER STATUS
+   - Total Valid Fonts Registered : 32 (28 previously uploaded + 4 newly moved)
+   - Urdu / RTL Fonts             : 11 (including Nastaleeq fonts with safe line-height)
+   - English / Display Fonts      : 21
+   - Skipped Non-Font Files       : 1 (Naqsha_Awqat_Nimaz_Kohat.pdf — safely ignored)
+   - Zero duplicate registrations; zero external Google Fonts URLs.
+
+3. UI & ARCHITECTURE CHANGES
+   - Customize Cleanup      : Removed Font tab (I. Upload Font) and UPLOAD FONT header button
+                              from HomeCustomizationModal while preserving all 8 Customize tabs
+                              and preserving user typography preferences on save/reset.
+   - Other Module Entry     : Added prominent bilingual Font Manager / فونٹ مینیجر card,
+                              header button, and bottom-bar action in OtherDashboard.
+   - Dedicated Font Manager : FontManagerModule with 4 tabs (My Fonts Library & Install,
+                              Live Font Preview, Global Typography, Module Typography) plus
+                              JSON backup export/import.
+   - Global Typography      : 8 independent slots (Default App, Urdu, English, Heading, Body,
+                              Button, Navigation, Table) with font family, size, weight, bold,
+                              italic, underline, letter spacing, line height, alignment,
+                              RTL/LTR direction, text color, and reset controls.
+   - Module Typography      : Isolated per-module/submodule customization across all 30 core
+                              modules/submodules + user custom modules, with submodule scope,
+                              copy-from-module, live pre-save preview, and single/all reset.
+================================================================================

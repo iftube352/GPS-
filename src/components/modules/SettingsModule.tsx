@@ -15,6 +15,9 @@ import {
 import { Language, SchoolSettings } from '../../types';
 import { translations } from '../../i18n/translations';
 import { StorageService } from '../../services/storage';
+import { saveFileToModuleFolder } from '../../services/printAndFileService';
+import { StorageFolderService } from '../../services/storageFolderService';
+import { DateFormatter } from '../../utils/dateFormatter';
 
 interface SettingsModuleProps {
   onBack: () => void;
@@ -45,14 +48,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const handleExportJSON = () => {
     const jsonStr = StorageService.exportDatabaseJSON();
     const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `GPS_Chambai_Backup_${new Date().toISOString().split('T')[0]}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setStatusMessage({ text: t.backupSuccess });
-    setTimeout(() => setStatusMessage(null), 3000);
+    const fileName = `GPS_Chambai_Backup_${DateFormatter.todayFormatted()}.json`;
+    saveFileToModuleFolder('GPS CHAMBAI/Backup', fileName, blob, 'application/json');
+    setStatusMessage({ text: `${t.backupSuccess} (Saved to GPS CHAMBAI/Backup/${fileName})` });
+    setTimeout(() => setStatusMessage(null), 4000);
   };
 
   const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -62,6 +61,16 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     const reader = new FileReader();
     reader.onload = (event) => {
       const content = event.target?.result as string;
+      // Create safety backup in GPS CHAMBAI/Backup before restoring
+      const currentSnapshot = StorageService.exportDatabaseJSON();
+      StorageFolderService.saveFileToFolder({
+        folderPath: 'GPS CHAMBAI/Backup',
+        fileName: `GPS_Chambai_Safety_PreRestore_${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+        dataUrlOrContent: currentSnapshot,
+        mimeType: 'application/json',
+        moduleName: 'Settings Pre-Restore Safety Backup',
+      }).catch(() => {});
+
       const success = StorageService.importDatabaseJSON(content);
       if (success) {
         setStatusMessage({ text: t.restoreSuccess });
@@ -88,10 +97,12 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       {/* Header */}
       <div className="flex items-center gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <button
+          type="button"
           onClick={onBack}
-          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+          className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+          aria-label="Back"
         >
-          <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         </button>
         <div>
           <h2 className="text-xl font-bold text-slate-900 leading-tight">
@@ -136,31 +147,56 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          <div className="gps-btn-grid w-full sm:w-auto sm:min-w-[340px]">
             <a
-              href="/app-release.apk"
-              download="app-release.apk"
-              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 text-xs font-black shadow-md flex items-center justify-center gap-1.5 transition-all shrink-0"
+              href="/api/download-apk?filename=GPS_Chambai_Kohat_1.6.4.apk"
+              download="GPS_Chambai_Kohat_1.6.4.apk"
+              data-universal-bypass="true"
+              onClick={() => {
+                setStatusMessage({ text: 'Downloading GPS_Chambai_Kohat_1.6.4.apk...' });
+                setTimeout(() => setStatusMessage(null), 5000);
+              }}
+              className="gps-btn bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 shadow-md"
             >
-              <Download className="w-4 h-4" />
-              <span>{currentLang === 'ur' ? 'ڈاؤنلوڈ ریلیز APK' : 'Download Release APK'}</span>
+              <Download size={16} />
+              <span>{currentLang === 'ur' ? 'ڈاؤنلوڈ ریلیز APK v1.6.4' : 'Download Release APK v1.6.4'}</span>
             </a>
 
             <a
-              href="/app-debug.apk"
-              download="app-debug.apk"
-              className="px-3.5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-white text-xs font-semibold shadow-md flex items-center justify-center gap-1.5 transition-all shrink-0"
+              href="/api/download-usb-zip?filename=GPS_Chambai_Latest_USB_Installer.zip"
+              download="GPS_Chambai_Latest_USB_Installer.zip"
+              data-universal-bypass="true"
+              onClick={() => {
+                setStatusMessage({ text: 'Downloading GPS_Chambai_Latest_USB_Installer.zip (includes APK + USB-Install.bat + ADB)...' });
+                setTimeout(() => setStatusMessage(null), 5000);
+              }}
+              className="gps-btn bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-md"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{currentLang === 'ur' ? 'ڈیبگ APK' : 'Debug APK'}</span>
+              <Download size={16} />
+              <span>{currentLang === 'ur' ? 'ڈاؤنلوڈ USB انسٹالر (.ZIP)' : 'USB Installer (.ZIP)'}</span>
+            </a>
+
+            <a
+              href="/GPS_Chambai_Kohat_1.6.4.apk"
+              download="GPS_Chambai_Kohat_1.6.4.apk"
+              data-universal-bypass="true"
+              onClick={() => {
+                setStatusMessage({ text: 'Starting direct download: GPS_Chambai_Kohat_1.6.4.apk...' });
+                setTimeout(() => setStatusMessage(null), 5000);
+              }}
+              className="gps-btn bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-white shadow-md"
+            >
+              <Download size={16} />
+              <span>{currentLang === 'ur' ? 'ڈائریکٹ APK' : 'Direct APK'}</span>
             </a>
 
             <button
+              type="button"
               onClick={onDownloadProject}
               disabled={isDownloadingZip}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-200 text-xs font-bold shadow-md flex items-center justify-center gap-1.5 transition-all shrink-0 border border-slate-700"
+              className="gps-btn bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-200 shadow-md border-slate-700"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download size={16} />
               <span>{isDownloadingZip ? 'Packaging...' : (currentLang === 'ur' ? 'سورس .ZIP' : 'Source .ZIP')}</span>
             </button>
           </div>
@@ -174,12 +210,12 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       </div>
 
       {/* Language Setting */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-800">
+      <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-800 shrink-0">
             <Languages className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-slate-900">{t.languageSetting}</h3>
             <p className="text-xs text-slate-500">
               {currentLang === 'en' ? 'Currently using English (LTR)' : 'فی الحال اردو (دائیں سے بائیں) فعال ہے'}
@@ -188,8 +224,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={onToggleLang}
-          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm transition-all"
+          className="gps-btn bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm w-full sm:w-auto"
         >
           {currentLang === 'en' ? 'اردو میں تبدیل کریں' : 'Switch to English'}
         </button>
@@ -205,17 +242,18 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           Export all student records, books, videos, attendance registers, lesson plans, and timetables as an offline JSON backup.
         </p>
 
-        <div className="flex flex-wrap items-center gap-3 pt-1">
+        <div className="gps-btn-grid pt-1">
           <button
+            type="button"
             onClick={handleExportJSON}
-            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+            className="gps-btn bg-slate-800 hover:bg-slate-700 text-white shadow-sm"
           >
-            <Download className="w-4 h-4" />
+            <Download size={16} />
             <span>{t.backupDatabase}</span>
           </button>
 
-          <label className="cursor-pointer px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors border border-slate-300">
-            <Upload className="w-4 h-4" />
+          <label className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 cursor-pointer">
+            <Upload size={16} />
             <span>{t.restoreDatabase}</span>
             <input
               type="file"
@@ -226,10 +264,11 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           </label>
 
           <button
+            type="button"
             onClick={handleResetDefaults}
-            className="px-4 py-2 rounded-xl text-rose-700 bg-rose-50 hover:bg-rose-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            className="gps-btn text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw size={16} />
             <span>Reset Demo Data</span>
           </button>
         </div>
@@ -297,7 +336,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-semibold shadow-sm"
+              className="gps-btn bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-sm w-full sm:w-auto"
             >
               {t.save}
             </button>

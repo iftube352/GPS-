@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { ActiveScreen, AppNotificationItem } from '../../types';
 import { StorageService } from '../../services/storage';
+import { useModuleBottomActions } from '../common/GlobalBottomActionBar';
+import { DateFormatter } from '../../utils/dateFormatter';
+import { FormattedDateInput } from '../common/FormattedDateInput';
 
 interface NotificationsModuleProps {
   onNavigate: (screen: ActiveScreen) => void;
@@ -40,11 +43,11 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
 
   // Order Book specific
   const [orderNo, setOrderNo] = useState(`OB-${new Date().getFullYear()}/${Math.floor(Math.random() * 900 + 100)}`);
-  const [orderDate, setOrderDate] = useState(new Date().toISOString().split('T')[0]);
+  const [orderDate, setOrderDate] = useState(() => DateFormatter.todayIso());
   const [directiveTopic, setDirectiveTopic] = useState('Staff Duty & School Cleanliness');
 
   // PTC Meeting specific
-  const [ptcDate, setPtcDate] = useState(new Date().toISOString().split('T')[0]);
+  const [ptcDate, setPtcDate] = useState(() => DateFormatter.todayIso());
   const [ptcTime, setPtcTime] = useState('10:00 AM');
   const [ptcVenue, setPtcVenue] = useState('GPS Chambai Office / Ground');
   const [ptcAgenda, setPtcAgenda] = useState('Discussion on PTC Capitation & Repair Grants');
@@ -108,9 +111,10 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
 
   const openPtcMeetingModal = () => {
     setModalMode('ptc_meeting');
-    setTitle(`PTC Council Emergency Meeting - ${ptcDate}`);
+    const formattedPtcDate = DateFormatter.format(ptcDate);
+    setTitle(`PTC Council Emergency Meeting - ${formattedPtcDate}`);
     setMessage(
-      `An important meeting of the Parent Teacher Council (PTC) GPS Chambai Kohat is scheduled for ${ptcDate} at ${ptcTime} at ${ptcVenue}. Agenda: ${ptcAgenda}. All members are requested to attend.`
+      `An important meeting of the Parent Teacher Council (PTC) GPS Chambai Kohat is scheduled for ${formattedPtcDate} at ${ptcTime} at ${ptcVenue}. Agenda: ${ptcAgenda}. All members are requested to attend.`
     );
     setCategory('PTC Meeting');
     setTargetScreen('ptc_fund');
@@ -134,7 +138,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
       id: `notif-${Date.now()}`,
       title: title.trim(),
       message: message.trim(),
-      date: new Date().toISOString().split('T')[0],
+      date: modalMode === 'order_book' ? orderDate : modalMode === 'ptc_meeting' ? ptcDate : DateFormatter.todayIso(),
       category,
       read: false,
       targetScreen,
@@ -147,7 +151,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
   const handleShareWhatsApp = (e: React.MouseEvent, notif: AppNotificationItem) => {
     e.stopPropagation();
     const text = encodeURIComponent(
-      `📢 *GOVT PRIMARY SCHOOL CHAMBAI KOHAT*\n*Notice: ${notif.title}*\n📅 Date: ${notif.date}\n📂 Category: ${notif.category}\n\n${notif.message}\n\n- Head Teacher / PTC Chairman GPS Chambai`
+      `📢 *GOVT PRIMARY SCHOOL CHAMBAI KOHAT*\n*Notice: ${notif.title}*\n📅 Date: ${DateFormatter.format(notif.date)}\n📂 Category: ${notif.category}\n\n${notif.message}\n\n- Head Teacher / PTC Chairman GPS Chambai`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
@@ -157,95 +161,104 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
     return n.category === activeFilter;
   });
 
+  useModuleBottomActions(
+    'notifications',
+    [
+      {
+        id: 'add_order_book',
+        label: 'Order Book',
+        labelUr: 'آرڈر بک',
+        icon: <BookOpen size={15} />,
+        variant: 'warning',
+        onClick: openOrderBookModal,
+      },
+      {
+        id: 'add_ptc_meeting',
+        label: 'PTC Alert',
+        labelUr: 'پی ٹی سی',
+        icon: <Users size={15} />,
+        variant: 'primary',
+        onClick: openPtcMeetingModal,
+      },
+      {
+        id: 'add_general_alert',
+        label: 'New Notice',
+        labelUr: 'نیا نوٹس',
+        icon: <Plus size={15} />,
+        variant: 'info',
+        onClick: openStandardModal,
+      },
+      {
+        id: 'mark_all_read',
+        label: 'Mark Read',
+        labelUr: 'سب پڑھ لیں',
+        icon: <CheckCheck size={15} />,
+        variant: 'neutral',
+        onClick: handleMarkAllRead,
+        overflowOnly: true,
+      },
+      {
+        id: 'delete_all_notifs',
+        label: 'Delete All',
+        labelUr: 'سب ختم',
+        icon: <Trash2 size={15} />,
+        variant: 'danger',
+        disabled: notifications.length === 0,
+        onClick: handleDeleteAll,
+        overflowOnly: true,
+      },
+    ],
+    [notifications.length, lang]
+  );
+
   return (
     <div className="p-3.5 space-y-4 pb-12 animate-fade-in max-w-4xl mx-auto">
       {/* Toast Feedback Alert */}
       {toastMsg && (
-        <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md flex items-center justify-between animate-fade-in">
-          <span>{toastMsg}</span>
+        <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md flex items-center justify-between gap-2 animate-fade-in">
+          <span className="min-w-0 flex-1">{toastMsg}</span>
           <button
             type="button"
             onClick={() => setToastMsg(null)}
-            className="p-1 hover:bg-emerald-700 rounded-lg transition-colors"
+            className="gps-btn-icon !w-8 !h-8 hover:bg-emerald-700 text-white"
+            aria-label="Dismiss notification"
           >
             <X size={14} />
           </button>
         </div>
       )}
 
-      {/* Top Banner with Action Buttons */}
-      <div className="bg-gradient-to-r from-pink-600 via-rose-600 to-amber-600 rounded-3xl p-4 text-white shadow-lg space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
+      {/* Top Banner */}
+      <div className="bg-gradient-to-r from-pink-600 via-rose-600 to-amber-600 rounded-3xl p-4 text-white shadow-lg">
+        <div className="gps-module-header">
+          <div className="min-w-0 flex-1">
             <span className="text-[10px] font-black uppercase tracking-widest bg-black/20 px-2.5 py-0.5 rounded-full inline-block">
-              Official School Alerts & Circulars
+              Official School Alerts &amp; Circulars ({notifications.length})
             </span>
             <h2 className="text-xl font-black tracking-tight mt-1 flex items-center gap-2">
-              <Bell size={22} className="text-amber-300" />
-              <span>{lang === 'ur' ? 'اطلاعات، آرڈر بک اور پی ٹی سی نوٹس' : 'Notifications & Order Book'}</span>
+              <Bell size={22} className="text-amber-300 shrink-0" />
+              <span className="min-w-0 break-words">
+                {lang === 'ur' ? 'اطلاعات، آرڈر بک اور پی ٹی سی نوٹس' : 'Notifications & Order Book'}
+              </span>
             </h2>
             <p className="text-xs text-rose-100 font-medium">
               GPS Chambai Kohat • EMIS: 16454
             </p>
           </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              onClick={handleMarkAllRead}
-              className="px-2.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-black flex items-center gap-1 transition-all active:scale-95"
-              title="Mark all as read"
-            >
-              <CheckCheck size={14} />
-              <span>{lang === 'ur' ? 'سب پڑھ لیں' : 'Mark Read'}</span>
-            </button>
-            <button
-              onClick={handleDeleteAll}
-              disabled={notifications.length === 0}
-              className="px-2.5 py-1.5 rounded-xl bg-rose-900/40 hover:bg-rose-950/70 text-rose-200 text-xs font-black flex items-center gap-1 transition-all disabled:opacity-40"
-              title="Delete all notifications"
-            >
-              <Trash2 size={14} />
-              <span>{lang === 'ur' ? 'تمام ختم کریں' : 'Delete All'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Quick Notice Creation Bar */}
-        <div className="pt-2 border-t border-white/20 flex flex-wrap gap-2">
-          <button
-            onClick={openOrderBookModal}
-            className="flex-1 min-w-[130px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all"
-          >
-            <BookOpen size={15} />
-            <span>+ {lang === 'ur' ? 'آرڈر بک نوٹس' : 'Order Book'}</span>
-          </button>
-          <button
-            onClick={openPtcMeetingModal}
-            className="flex-1 min-w-[130px] px-3 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all"
-          >
-            <Users size={15} />
-            <span>+ {lang === 'ur' ? 'پی ٹی سی اجلاس' : 'PTC Meeting'}</span>
-          </button>
-          <button
-            onClick={openStandardModal}
-            className="px-3 py-2 rounded-xl bg-white text-pink-700 hover:bg-pink-50 text-xs font-black flex items-center justify-center gap-1 shadow-md active:scale-95 transition-all"
-          >
-            <Plus size={15} />
-            <span>{lang === 'ur' ? 'نیا نوٹس' : 'General Alert'}</span>
-          </button>
         </div>
       </div>
 
       {/* Category Filter Chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+      <div className="gps-btn-grid-compact">
         {(['ALL', 'Order Book', 'PTC Meeting', 'Academic', 'Finance'] as FilterCategory[]).map((cat) => (
           <button
             key={cat}
+            type="button"
             onClick={() => setActiveFilter(cat)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            className={`gps-btn gps-btn-sm ${
               activeFilter === cat
                 ? 'bg-slate-900 text-white shadow-sm'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
             {cat === 'ALL'
@@ -316,7 +329,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                         {n.category}
                       </span>
                       <span className="text-[10px] font-bold text-slate-400 flex items-center gap-1">
-                        <Calendar size={11} /> {n.date}
+                        <Calendar size={11} /> {DateFormatter.format(n.date)}
                       </span>
                       {!n.read && (
                         <span className="w-2 h-2 rounded-full bg-pink-600 animate-pulse" />
@@ -340,22 +353,24 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                 </div>
 
                 {/* Right action buttons: Delete + Share */}
-                <div className="flex items-center gap-1 self-end sm:self-start shrink-0 pt-1">
+                <div className="gps-icon-bar self-end sm:self-start shrink-0 pt-1">
                   <button
                     type="button"
                     onClick={(e) => handleShareWhatsApp(e, n)}
-                    className="p-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 transition-colors"
+                    className="gps-btn-icon bg-emerald-100 hover:bg-emerald-200 text-emerald-700"
                     title="Share to WhatsApp"
+                    aria-label="Share to WhatsApp"
                   >
-                    <Share2 size={14} />
+                    <Share2 size={16} />
                   </button>
                   <button
                     type="button"
                     onClick={(e) => handleDeleteNotification(e, n.id)}
-                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors"
+                    className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
                     title="Delete Notification"
+                    aria-label="Delete Notification"
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={16} />
                   </button>
                 </div>
               </div>
@@ -401,7 +416,8 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+                className="gps-btn-icon bg-slate-100 text-slate-600 hover:bg-slate-200"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -428,10 +444,10 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                   <label className="block text-[10px] font-black text-amber-900 mb-0.5">
                     Order Date
                   </label>
-                  <input
-                    type="date"
+                  <FormattedDateInput
                     value={orderDate}
-                    onChange={(e) => setOrderDate(e.target.value)}
+                    onChange={(val) => setOrderDate(val)}
+                    aria-label="Order Date"
                     className="w-full px-2 py-1.5 rounded-lg border border-amber-300 font-bold bg-white"
                   />
                 </div>
@@ -461,13 +477,13 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                   <label className="block text-[10px] font-black text-emerald-900 mb-0.5">
                     Meeting Date
                   </label>
-                  <input
-                    type="date"
+                  <FormattedDateInput
                     value={ptcDate}
-                    onChange={(e) => {
-                      setPtcDate(e.target.value);
-                      setTitle(`PTC Council Meeting - ${e.target.value}`);
+                    onChange={(val) => {
+                      setPtcDate(val);
+                      setTitle(`PTC Council Meeting - ${DateFormatter.format(val)}`);
                     }}
+                    aria-label="Meeting Date"
                     className="w-full px-2 py-1.5 rounded-lg border border-emerald-300 font-bold bg-white"
                   />
                 </div>
@@ -503,7 +519,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                     onChange={(e) => {
                       setPtcAgenda(e.target.value);
                       setMessage(
-                        `An important meeting of the Parent Teacher Council (PTC) GPS Chambai Kohat is scheduled for ${ptcDate} at ${ptcTime} at ${ptcVenue}. Agenda: ${e.target.value}. All members are requested to attend.`
+                        `An important meeting of the Parent Teacher Council (PTC) GPS Chambai Kohat is scheduled for ${DateFormatter.format(ptcDate)} at ${ptcTime} at ${ptcVenue}. Agenda: ${e.target.value}. All members are requested to attend.`
                       );
                     }}
                     className="w-full px-2 py-1.5 rounded-lg border border-emerald-300 font-bold bg-white"
@@ -561,7 +577,15 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                   <option value="other_office_data">Office Data / Orders</option>
                   <option value="ptc_fund">PTC Fund & Council</option>
                   <option value="other_daily_diary">Daily Diary</option>
-                  <option value="other_attendance">Attendance</option>
+                  <option value="other_attendance">Daily Attendance Hub</option>
+                  <option value="teacher_attendance">Teacher Attendance</option>
+                  <option value="student_attendance">Students Attendance</option>
+                  <option value="qr_attendance">QR Attendance</option>
+                  <option value="admission">Students Records Hub</option>
+                  <option value="admission_new_admission">New Admission</option>
+                  <option value="admission_students_record">Students Record</option>
+                  <option value="admission_monthly_new">Monthly New Admission</option>
+                  <option value="admission_daily_enrollment">Daily Enrollment</option>
                   <option value="classes">Classes</option>
                 </select>
               </div>
@@ -581,17 +605,17 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
               />
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="gps-btn-row pt-2">
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition-colors"
+                className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
               >
                 {lang === 'ur' ? 'منسوخ کریں' : 'Cancel'}
               </button>
               <button
                 type="submit"
-                className={`flex-1 py-2.5 rounded-xl text-white text-xs font-black shadow-md transition-all ${
+                className={`gps-btn text-white shadow-md ${
                   modalMode === 'order_book'
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : modalMode === 'ptc_meeting'
@@ -626,18 +650,18 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="gps-btn-row pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowDeleteAllModal(false)}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors"
+                className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
               >
                 {lang === 'ur' ? 'منسوخ' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={confirmDeleteAll}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-sm transition-all active:scale-95"
+                className="gps-btn bg-rose-600 hover:bg-rose-500 text-white shadow-sm"
               >
                 {lang === 'ur' ? 'ہاں، تمام حذف کریں' : 'Yes, Delete All'}
               </button>

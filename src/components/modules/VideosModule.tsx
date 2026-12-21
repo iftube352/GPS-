@@ -16,6 +16,12 @@ import { translations } from '../../i18n/translations';
 import { StorageService } from '../../services/storage';
 import { Modal } from '../common/Modal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { useViewMode } from '../common/ViewModeToggle';
+import { useModuleBottomActions } from '../common/GlobalBottomActionBar';
+import { UniversalFilePicker } from '../common/UniversalFilePicker';
+import { extractVideoThumbnailDataUrl } from '../../utils/videoThumbnail';
+import { useOverlayBackHandler } from '../../services/navigationGuardService';
+import { DateFormatter } from '../../utils/dateFormatter';
 
 interface VideosModuleProps {
   onBack?: () => void;
@@ -39,12 +45,19 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
   const [videos, setVideos] = useState<VideoItem[]>(StorageService.getVideos());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('all');
+  const [viewMode] = useViewMode('videos_module', 'grid');
 
   // Modals & Playback states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
   const [videoToDelete, setVideoToDelete] = useState<VideoItem | null>(null);
   const [activePlaybackVideo, setActivePlaybackVideo] = useState<VideoItem | null>(null);
+
+  useOverlayBackHandler(
+    Boolean(activePlaybackVideo),
+    () => setActivePlaybackVideo(null),
+    'video_player'
+  );
 
   // Form
   const [formData, setFormData] = useState({
@@ -103,7 +116,7 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
       classId: formData.classId,
       subject: formData.subject.trim(),
       description: formData.description.trim(),
-      dateAdded: editingVideo ? editingVideo.dateAdded : new Date().toISOString().split('T')[0]
+      dateAdded: editingVideo ? editingVideo.dateAdded : DateFormatter.todayIso()
     };
 
     StorageService.saveVideo(videoItem);
@@ -128,34 +141,75 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
     return matchesSearch && matchesClass;
   });
 
+  useModuleBottomActions(
+    'videos',
+    [
+      ...(onBack
+        ? [
+            {
+              id: 'back',
+              label: 'Back',
+              labelUr: 'واپس',
+              icon: <ArrowLeft size={15} />,
+              variant: 'neutral' as const,
+              onClick: onBack,
+            },
+          ]
+        : []),
+      {
+        id: 'add_video_link',
+        label: t.addVideo,
+        labelUr: 'نئی ویڈیو',
+        icon: <Plus size={15} />,
+        variant: 'danger',
+        onClick: handleOpenAdd,
+      },
+    ],
+    [videos.length, resolvedLang]
+  );
+
   return (
     <div className="space-y-5 pb-20">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
-          </button>
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 leading-tight">
+      <div className="gps-module-header bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-slate-900 leading-tight truncate">
               {t.moduleVideos}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 truncate">
               {t.moduleVideosDesc} ({videos.length} {t.moduleVideos})
             </p>
           </div>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t.addVideo}</span>
-        </button>
+        <UniversalFilePicker
+          category="video"
+          targetFolder="Videos"
+          moduleName="Videos"
+          compact
+          lang={resolvedLang}
+          onImported={async (results) => {
+            const ok = results.filter((r) => r.ok && r.dataUrl);
+            for (let idx = 0; idx < ok.length; idx++) {
+              const r = ok[idx];
+              const thumb = await extractVideoThumbnailDataUrl(r.dataUrl!);
+              StorageService.saveVideo({
+                id: `video-${Date.now()}-${idx}`,
+                title: r.savedFileName.replace(/\.[^/.]+$/, ''),
+                videoUrl: r.dataUrl!,
+                videoDataUrl: r.dataUrl!,
+                youtubeId: '',
+                thumbnailUrl: thumb,
+                classId: selectedClassFilter !== 'all' ? selectedClassFilter : classes[0]?.id || 'c-5',
+                subject: 'Uploaded Video',
+                description: `Uploaded from Phone Storage (${r.savedFileName})`,
+                dateAdded: DateFormatter.todayIso(),
+              });
+            }
+            if (ok.length > 0) refreshList();
+          }}
+        />
       </div>
 
       {/* Filter and Search Bar */}
@@ -194,21 +248,32 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
           <h3 className="text-base font-bold text-slate-800">{t.emptyStateTitle}</h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">{t.emptyStateSubtitle}</p>
           <button
+            type="button"
             onClick={handleOpenAdd}
-            className="px-4 py-2 bg-rose-600 text-white rounded-xl text-xs font-semibold"
+            className="gps-btn bg-rose-600 hover:bg-rose-500 text-white shadow-sm"
           >
             {t.addVideo}
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div
+          className={
+            viewMode === 'grid'
+              ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
+              : 'flex flex-col gap-3'
+          }
+        >
           {filteredVideos.map((vid) => {
             const classObj = classes.find(c => c.id === vid.classId);
 
             return (
               <div
                 key={vid.id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col justify-between group"
+                className={`bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all overflow-hidden group ${
+                  viewMode === 'list'
+                    ? 'flex flex-col sm:flex-row sm:items-center justify-between'
+                    : 'flex flex-col justify-between'
+                }`}
               >
                 <div>
                   {/* Thumbnail & Play Overlay */}
@@ -216,15 +281,28 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
                     onClick={() => setActivePlaybackVideo(vid)}
                     className="relative aspect-video w-full bg-slate-900 cursor-pointer overflow-hidden"
                   >
-                    <img
-                      src={vid.thumbnailUrl}
-                      alt={vid.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      onError={(e) => {
-                        // Fallback image if youtube thumbnail fails
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=600&q=80';
-                      }}
-                    />
+                    {vid.thumbnailUrl?.trim() ? (
+                      <img
+                        src={vid.thumbnailUrl}
+                        alt={vid.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    ) : vid.videoUrl || vid.videoDataUrl ? (
+                      <video
+                        src={vid.videoUrl || vid.videoDataUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400">
+                        <Video className="w-10 h-10" />
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-slate-950/30 group-hover:bg-slate-950/20 flex items-center justify-center transition-colors">
                       <div className="w-12 h-12 rounded-full bg-rose-600/90 text-white flex items-center justify-center shadow-xl group-hover:scale-115 transition-transform">
                         <Play className="w-5 h-5 fill-white ml-0.5" />
@@ -256,29 +334,34 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
                 </div>
 
                 {/* Footer Actions */}
-                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
+                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
                   <button
+                    type="button"
                     onClick={() => setActivePlaybackVideo(vid)}
-                    className="text-rose-600 hover:text-rose-700 font-semibold inline-flex items-center gap-1"
+                    className="gps-btn gps-btn-sm bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200/80"
                   >
-                    <Play className="w-3.5 h-3.5 fill-rose-600" />
+                    <Play size={14} className="fill-rose-600" />
                     <span>{t.playVideo}</span>
                   </button>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="gps-icon-bar">
                     <button
+                      type="button"
                       onClick={() => handleOpenEdit(vid)}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200 transition-colors"
+                      className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-200/80"
+                      aria-label={t.edit}
                       title={t.edit}
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
+                      <Edit2 size={16} />
                     </button>
                     <button
+                      type="button"
                       onClick={() => setVideoToDelete(vid)}
-                      className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors"
+                      className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200/80"
+                      aria-label={t.delete}
                       title={t.delete}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
@@ -293,44 +376,61 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-sm animate-in fade-in">
           <div className="relative w-full max-w-3xl bg-slate-900 rounded-2xl shadow-2xl overflow-hidden border border-slate-700 flex flex-col">
             {/* Playback Header */}
-            <div className="flex items-center justify-between px-4 py-3 bg-slate-800 border-b border-slate-700 text-white">
-              <div className="truncate pr-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-800 border-b border-slate-700 text-white">
+              <div className="min-w-0 flex-1 pr-2">
                 <h4 className="text-sm font-bold text-white truncate">
                   {activePlaybackVideo.title}
                 </h4>
-                <p className="text-xs text-slate-400">
-                  {activePlaybackVideo.subject} · ID: {activePlaybackVideo.youtubeId}
+                <p className="text-xs text-slate-400 truncate">
+                  {activePlaybackVideo.subject}
+                  {activePlaybackVideo.youtubeId ? ` · ID: ${activePlaybackVideo.youtubeId}` : ''}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={activePlaybackVideo.youtubeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>{t.openInYoutube}</span>
-                </a>
+              <div className="gps-btn-toolbar">
+                {activePlaybackVideo.youtubeUrl && (
+                  <a
+                    href={activePlaybackVideo.youtubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gps-btn gps-btn-sm bg-rose-600 hover:bg-rose-500 text-white"
+                  >
+                    <ExternalLink size={14} />
+                    <span>{t.openInYoutube}</span>
+                  </a>
+                )}
                 <button
+                  type="button"
                   onClick={() => setActivePlaybackVideo(null)}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-700"
+                  aria-label="Close Video Player"
+                  title="Close"
+                  className="gps-btn-icon bg-slate-700 hover:bg-rose-600 text-white"
                 >
-                  <X className="w-5 h-5" />
+                  <X size={16} />
                 </button>
               </div>
             </div>
 
-            {/* Embedded YouTube Iframe Player */}
+            {/* Embedded Video / YouTube Player */}
             <div className="relative aspect-video w-full bg-black">
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${activePlaybackVideo.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
-                title={activePlaybackVideo.title}
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
+              {!activePlaybackVideo.youtubeId &&
+              (activePlaybackVideo.videoUrl || activePlaybackVideo.videoDataUrl) ? (
+                <video
+                  src={activePlaybackVideo.videoUrl || activePlaybackVideo.videoDataUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full bg-black"
+                />
+              ) : (
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${activePlaybackVideo.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
+                  title={activePlaybackVideo.title}
+                  className="w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              )}
             </div>
 
             {/* Details Footer */}
@@ -435,17 +535,17 @@ export const VideosModule: React.FC<VideosModuleProps> = ({ onBack, currentLang,
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <div className="gps-btn-row pt-3 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setIsAddModalOpen(false)}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300/80"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white rounded-lg shadow-sm"
+              className="gps-btn bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white shadow-sm"
             >
               {t.save}
             </button>

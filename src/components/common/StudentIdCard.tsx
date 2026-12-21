@@ -9,11 +9,21 @@ import {
   Trash2,
   Edit3,
   Eye,
+  CheckCircle2,
 } from 'lucide-react';
 import { Student, SchoolClass, Language } from '../../types';
 import { StorageService } from '../../services/storage';
 import { printHtmlDocument } from '../../services/printAndFileService';
-import { getClassMetaByIdOrName } from '../../utils/classColors';
+import { getClassHexColor } from '../../utils/classColors';
+import {
+  buildStudentQrPayload,
+  formatAgeDetailed,
+  getAdmissionClassDisplayName,
+  splitNameForTwoToneCard,
+} from '../../utils/studentAgeAndFormat';
+import { renderStudentQrIdCardHtml } from '../../services/admissionTemplateService';
+import { useOverlayBackHandler } from '../../services/navigationGuardService';
+import { DateFormatter } from '../../utils/dateFormatter';
 
 interface StudentIdCardProps {
   student: Student;
@@ -25,7 +35,97 @@ interface StudentIdCardProps {
   onEdit?: (student: Student) => void;
   onDelete?: (student: Student) => void;
   onViewProfile?: (student: Student) => void;
+  isSelected?: boolean;
+  onSelect?: (student: Student) => void;
+  compact?: boolean;
 }
+
+const SchoolSealEmblem: React.FC<{ accentHex: string; uid: string; size?: number }> = ({
+  accentHex,
+  uid,
+  size = 54,
+}) => {
+  const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, '');
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 120 120"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Govt. Primary School Chambai Kohat Seal"
+      className="shrink-0"
+    >
+      <defs>
+        <path id={`seal_top_${safeUid}`} d="M 16,60 A 44,44 0 1,1 104,60" />
+        <path id={`seal_bot_${safeUid}`} d="M 24,78 A 40,40 0 0,0 96,78" />
+      </defs>
+      <circle cx="60" cy="60" r="57" fill={accentHex} />
+      <circle cx="60" cy="60" r="39" fill="#FFFFFF" />
+      <text
+        fill="#FFFFFF"
+        fontSize="10.2"
+        fontWeight="800"
+        fontFamily="Plus Jakarta Sans, Arial, sans-serif"
+        letterSpacing="0.4"
+      >
+        <textPath href={`#seal_top_${safeUid}`} startOffset="50%" textAnchor="middle">
+          Govt. Primary School Chambai
+        </textPath>
+      </text>
+      <text
+        fill="#FFFFFF"
+        fontSize="10.5"
+        fontWeight="900"
+        fontFamily="Plus Jakarta Sans, Arial, sans-serif"
+        letterSpacing="2.2"
+      >
+        <textPath href={`#seal_bot_${safeUid}`} startOffset="50%" textAnchor="middle">
+          KOHAT
+        </textPath>
+      </text>
+      <g
+        fill="none"
+        stroke={accentHex}
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <path
+          d="M 60,44 C 52,39 42,38 34,43 L 28,70 C 39,67 51,69 60,77 C 69,69 81,67 92,70 L 86,43 C 78,38 68,39 60,44 Z"
+          fill="#FFFFFF"
+        />
+        <line x1="60" y1="44" x2="60" y2="77" />
+        <path
+          d="M 32,73 C 42,71 52,73 60,80 C 68,73 78,71 88,73"
+          strokeWidth="2"
+        />
+      </g>
+      <text
+        x="46"
+        y="57"
+        fill={accentHex}
+        fontSize="7"
+        fontWeight="700"
+        textAnchor="middle"
+        fontFamily="Noto Nastaliq Urdu, serif"
+      >
+        تقویٰ
+      </text>
+      <text
+        x="74"
+        y="57"
+        fill={accentHex}
+        fontSize="7"
+        fontWeight="700"
+        textAnchor="middle"
+        fontFamily="Noto Nastaliq Urdu, serif"
+      >
+        علم
+      </text>
+    </svg>
+  );
+};
 
 export const StudentIdCard: React.FC<StudentIdCardProps> = ({
   student,
@@ -37,6 +137,9 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
   onEdit,
   onDelete,
   onViewProfile,
+  isSelected = false,
+  onSelect,
+  compact = false,
 }) => {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [imgError, setImgError] = useState(false);
@@ -45,27 +148,38 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const classHex = getClassHexColor(schoolClass?.id || student.classId);
+  const classLabel = getAdmissionClassDisplayName(schoolClass?.id || student.classId || student.className);
+  const detailedAge = formatAgeDetailed(student.dob);
+  const { firstPart, accentPart } = splitNameForTwoToneCard(student.name);
+  const secureQrPayload = buildStudentQrPayload(student);
+
   useEffect(() => {
     setCurrentAvatar(student.photoUrl || student.avatarUrl);
     setImgError(false);
   }, [student.photoUrl, student.avatarUrl, student.id]);
 
-  // Generate QR Code directly from the Student's Admission Number (e.g., GPS-2026-001)
+  // Generate QR Code encoding ONLY permanent Student ID securely (NEVER Father CNIC)
   useEffect(() => {
-    if (student.admissionNo) {
-      QRCode.toDataURL(student.admissionNo.trim(), {
-        width: 220,
-        margin: 1,
-        color: {
-          dark: '#064E3B',
-          light: '#FFFFFF',
-        },
-        errorCorrectionLevel: 'M',
+    if (!secureQrPayload) return;
+    let active = true;
+    QRCode.toDataURL(secureQrPayload, {
+      width: 240,
+      margin: 1,
+      color: {
+        dark: '#0F172A',
+        light: '#FFFFFF',
+      },
+      errorCorrectionLevel: 'M',
+    })
+      .then((url) => {
+        if (active) setQrCodeDataUrl(url);
       })
-        .then((url) => setQrCodeDataUrl(url))
-        .catch((err) => console.error('QR code generation error:', err));
-    }
-  }, [student.admissionNo]);
+      .catch((err) => console.error('QR code generation error:', err));
+    return () => {
+      active = false;
+    };
+  }, [secureQrPayload]);
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -149,346 +263,356 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
       avatarUrl: undefined,
     };
     StorageService.saveStudent(updatedStudent);
-    if (onPhotoUpdated) {
-      onPhotoUpdated(updatedStudent);
-    }
+    onPhotoUpdated?.(updatedStudent);
   };
 
-  const clsMeta = getClassMetaByIdOrName(schoolClass?.id || student.classId);
-
-  const handlePrintIdCard = () => {
+  const handlePrintIdCard = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const cardHtml = renderStudentQrIdCardHtml(student, qrCodeDataUrl);
     printHtmlDocument(
       `Student Identity Card — ${student.name} (${student.admissionNo})`,
-      `
-        <div style="width:360px;margin:16px auto;border:2px solid #065f46;border-radius:16px;overflow:hidden;font-family:'Plus Jakarta Sans',sans-serif;background:#ffffff;">
-          <div style="background:linear-gradient(90deg,#022c22,#065f46);color:#ffffff;padding:10px 14px;display:flex;align-items:center;gap:10px;border-bottom:3px solid #fbbf24;">
-            <img src="/assets/aistudio/20260903_200547_79893d25.png" style="width:42px;height:42px;border-radius:50%;border:2px solid #fbbf24;background:#fff;object-fit:cover;" onerror="this.style.display='none'" />
-            <div style="text-align:center;flex:1;">
-              <div style="font-size:9px;color:#fcd34d;font-weight:800;text-transform:uppercase;">Elementary &amp; Secondary Education Dept KP</div>
-              <div style="font-size:13px;font-weight:900;color:#ffffff;">GOVT. PRIMARY SCHOOL CHAMBAI KOHAT</div>
-              <div style="font-size:10px;color:#a7f3d0;font-weight:700;">EMIS School Code: 16454</div>
-            </div>
-          </div>
-          <div style="background:#fbbf24;color:#0f172a;text-align:center;padding:3px 0;font-size:10px;font-weight:900;letter-spacing:0.04em;">
-            STUDENT IDENTITY CARD • طالب علم شناختی کارڈ
-          </div>
-          <div style="padding:14px;">
-            <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px;">
-              <div style="width:82px;height:98px;border:2px solid #065f46;border-radius:10px;overflow:hidden;background:#ecfdf5;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-                ${
-                  currentAvatar
-                    ? `<img src="${currentAvatar}" style="width:100%;height:100%;object-fit:cover;" />`
-                    : `<span style="font-size:11px;font-weight:800;color:#065f46;">PHOTO</span>`
-                }
-              </div>
-              <div style="flex:1;font-size:11px;line-height:1.45;">
-                <div style="color:#64748b;font-size:9px;font-weight:800;">STUDENT NAME:</div>
-                <div style="font-size:14px;font-weight:900;color:#0f172a;margin-bottom:4px;">${student.name}</div>
-                <div style="color:#64748b;font-size:9px;font-weight:800;">FATHER'S NAME:</div>
-                <div style="font-size:12px;font-weight:700;color:#1e293b;margin-bottom:6px;">${student.fatherName}</div>
-                <div style="display:flex;justify-content:space-between;">
-                  <div>
-                    <span style="color:#64748b;font-size:9px;font-weight:800;display:block;">CLASS:</span>
-                    <strong style="color:#065f46;font-size:12px;">${schoolClass?.name || clsMeta.displayName}</strong>
-                  </div>
-                  <div>
-                    <span style="color:#64748b;font-size:9px;font-weight:800;display:block;">ROLL NO:</span>
-                    <strong style="color:#0f172a;font-size:12px;">${student.rollNo || '01'}</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div style="background:#ecfdf5;border:1.5px solid #6ee7b7;border-radius:12px;padding:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-              <div>
-                <div style="font-size:9px;font-weight:800;color:#065f46;">ADMISSION NUMBER (QR ID):</div>
-                <div style="font-family:monospace;font-size:15px;font-weight:900;color:#064e3b;background:#ffffff;padding:2px 8px;border-radius:6px;border:1px solid #6ee7b7;display:inline-block;margin:3px 0;">
-                  ${student.admissionNo}
-                </div>
-                <div style="font-size:10px;color:#475569;font-weight:600;">B-Form: ${student.bFormNo || 'N/A'}</div>
-                <div style="font-size:9px;color:#047857;font-weight:800;margin-top:2px;">Scan with QR Attendance Camera</div>
-              </div>
-              <div style="width:78px;height:78px;background:#ffffff;padding:4px;border-radius:8px;border:1px solid #059669;flex-shrink:0;">
-                ${
-                  qrCodeDataUrl
-                    ? `<img src="${qrCodeDataUrl}" style="width:100%;height:100%;object-fit:contain;" />`
-                    : ''
-                }
-              </div>
-            </div>
-          </div>
-        </div>
-      `
+      `<div style="padding:18px 0;">${cardHtml}</div>`,
+      false,
+      false
     );
   };
 
-  const cardContent = (
-    <div className="w-full max-w-[380px] mx-auto bg-gradient-to-b from-white to-slate-50 border-2 border-emerald-800 rounded-2xl shadow-lg overflow-hidden print-break-inside-avoid relative text-slate-900 select-none">
-      {/* Top Header with authentic GPS Chambai Emblem */}
-      <div className="bg-gradient-to-r from-emerald-950 via-emerald-800 to-teal-900 text-white p-3 flex items-center gap-2.5 border-b-2 border-amber-400">
-        <div className="w-11 h-11 rounded-full p-0.5 bg-amber-400 shadow-md ring-1 ring-amber-300 overflow-hidden flex items-center justify-center bg-white shrink-0">
-          <img
-            src="/assets/aistudio/20260903_200547_79893d25.png"
-            alt="GPS Chambai"
-            className="w-full h-full object-cover rounded-full"
+  const cardVisual = (
+    <div
+      data-preserve-light="true"
+      onClick={() => onSelect?.(student)}
+      style={{
+        boxShadow: isSelected
+          ? `0 0 0 3px ${classHex}, 0 12px 28px -8px ${classHex}55`
+          : '0 8px 22px -6px rgba(15, 23, 42, 0.14)',
+        borderColor: isSelected ? classHex : '#e2e8f0',
+      }}
+      className={`w-full ${
+        compact ? 'max-w-[290px]' : 'max-w-[330px]'
+      } mx-auto bg-white border rounded-[20px] overflow-hidden print-break-inside-avoid relative text-slate-900 select-none transition-all ${
+        onSelect ? 'cursor-pointer hover:-translate-y-0.5' : ''
+      }`}
+    >
+      {/* Selected indicator badge */}
+      {isSelected && (
+        <div
+          style={{ backgroundColor: classHex }}
+          className="absolute top-2 right-2 z-20 px-2 py-0.5 rounded-full text-[9px] font-black text-white shadow-sm flex items-center gap-1 no-print"
+        >
+          <CheckCircle2 size={10} />
+          <span>Selected</span>
+        </div>
+      )}
+
+      {/* Top Header: Circular Official School Seal (Left) + Identity Card Title (Right) */}
+      <div className="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2.5 bg-white">
+        <SchoolSealEmblem
+          accentHex={classHex}
+          uid={`${student.id}_${showModalControls ? 'modal' : 'inline'}`}
+          size={compact ? 48 : 56}
+        />
+        <div className="flex-1 min-w-0 text-left pl-1">
+          <div
+            style={{ color: classHex }}
+            className={`${
+              compact ? 'text-xl' : 'text-[23px]'
+            } font-black tracking-tight leading-none`}
+          >
+            Identity Card
+          </div>
+          <div className="text-[9.5px] font-extrabold text-slate-500 mt-1 tracking-wide truncate">
+            EMIS: 16454 • CLASS {classLabel}
+          </div>
+        </div>
+      </div>
+
+      {/* Horizontal Class-Colored Ribbon Band with Large Centered Overlapping Circular Student Photo */}
+      <div
+        className={`relative ${
+          compact ? 'h-[118px]' : 'h-[136px]'
+        } flex items-center justify-center bg-white`}
+      >
+        {/* Solid Full-Width Class Color Band */}
+        <div
+          style={{ backgroundColor: classHex }}
+          className={`absolute inset-x-0 ${
+            compact ? 'top-[22px] h-[66px]' : 'top-[26px] h-[74px]'
+          }`}
+        />
+
+        {/* Rounded-Square Student Photo Overlapping Band (MODULE 09) */}
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onViewProfile) {
+              onViewProfile(student);
+            } else {
+              fileInputRef.current?.click();
+            }
+          }}
+          title={
+            onViewProfile
+              ? `Click to open ${student.name}'s ID Card & Student Profile`
+              : 'Tap to upload or update student photo'
+          }
+          style={{ borderColor: classHex }}
+          className={`relative z-10 group ${
+            compact ? 'w-[106px] h-[106px]' : 'w-[124px] h-[124px]'
+          } rounded-2xl border-[4px] bg-slate-100 overflow-hidden shadow-lg flex items-center justify-center cursor-pointer ring-2 ring-white`}
+        >
+          {currentAvatar && !imgError ? (
+            <img
+              src={currentAvatar}
+              alt={student.name}
+              className="w-full h-full object-cover"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white">
+              <User className="w-12 h-12 text-white" />
+            </div>
+          )}
+
+          {/* Camera Upload Button in Corner */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+            className="absolute bottom-1.5 right-1.5 p-1.5 bg-slate-900/85 hover:bg-slate-900 text-amber-300 rounded-xl shadow-xs no-print"
+            title="Upload or change student photo"
+            aria-label="Upload or change student photo"
+          >
+            <Camera className="w-3.5 h-3.5" />
+          </button>
+
+          {currentAvatar && (
+            <button
+              type="button"
+              onClick={handleRemovePhoto}
+              className="absolute top-1.5 right-2 p-1 bg-rose-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-rose-700 shadow-xs no-print"
+              title="Remove photo"
+              aria-label="Remove photo"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handlePhotoUpload}
+            accept="image/*"
+            className="hidden"
           />
         </div>
-        <div className="flex-1 text-center min-w-0">
-          <span className="text-[9px] uppercase tracking-wider text-amber-300 font-bold block truncate">
-            Elementary &amp; Secondary Education Dept KP
-          </span>
-          <h4 className="text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
-            GOVT. PRIMARY SCHOOL CHAMBAI KOHAT
-          </h4>
-          <span className="text-[10px] text-emerald-200 font-bold block">
-            EMIS School Code: 16454
-          </span>
-        </div>
       </div>
 
-      {/* Card Tag Banner */}
-      <div className="bg-amber-400 text-slate-950 text-center py-0.5 px-2 text-[10px] font-black uppercase tracking-wider flex items-center justify-between shadow-xs">
-        <span>STUDENT IDENTITY CARD · طالب علم شناختی کارڈ</span>
-        <span className="font-mono">Roll #{student.rollNo || '01'}</span>
-      </div>
+      {/* Lower Body with Vertical Class-Colored Edge Accent Lines (matching reference image) */}
+      <div className="relative px-5 pt-1.5 pb-3.5 bg-white">
+        {/* Left Edge Vertical Accent Line (Solid top + Dashed bottom segment) */}
+        <div
+          style={{ backgroundColor: classHex }}
+          className="absolute left-2.5 top-0 bottom-8 w-[2px] pointer-events-none"
+        />
+        <div
+          style={{ borderLeft: `2px dashed ${classHex}` }}
+          className="absolute left-2.5 bottom-3 h-4 w-[2px] pointer-events-none"
+        />
 
-      {/* Main Card Body */}
-      <div className="p-3.5 space-y-3">
-        <div className="flex items-start gap-3">
-          {/* Student Photo Badge with Passport Border & Photo Upload Action */}
-          <div className="relative group w-22 h-26 rounded-xl border-2 border-emerald-800 bg-emerald-50/90 shadow-xs flex flex-col items-center justify-center text-emerald-800 shrink-0 p-1 overflow-hidden">
-            {currentAvatar && !imgError ? (
-              <img
-                src={currentAvatar}
-                alt={student.name}
-                className="w-full h-full object-cover rounded-lg"
-                onError={() => setImgError(true)}
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-emerald-800">
-                <div className="w-10 h-10 rounded-full bg-emerald-200 flex items-center justify-center mb-1">
-                  <User className="w-6 h-6 text-emerald-800" />
-                </div>
-                <span className="text-[9px] font-bold text-center leading-tight">
-                  {student.gender === 'Female' ? 'طالبہ' : 'طالب علم'}
-                </span>
-              </div>
-            )}
+        {/* Right Edge Vertical Accent Line (Dashed top segment + Solid bottom) */}
+        <div
+          style={{ borderRight: `2px dashed ${classHex}` }}
+          className="absolute right-2.5 top-1 h-4 w-[2px] pointer-events-none"
+        />
+        <div
+          style={{ backgroundColor: classHex }}
+          className="absolute right-2.5 top-6 bottom-2.5 w-[2px] pointer-events-none"
+        />
 
-            {/* Passport Photo Stamp Tag */}
-            <div className="absolute bottom-0 inset-x-0 bg-emerald-950/80 text-emerald-100 text-[8px] font-bold text-center py-0.5 tracking-tight no-print">
-              PHOTO
-            </div>
-
-            {/* Hover overlay to change student photo */}
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="absolute inset-0 bg-emerald-900/70 text-white opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center cursor-pointer p-1 text-center no-print"
-              title="Click to upload/change student photo"
-            >
-              <Camera className="w-5 h-5 mb-0.5 text-amber-300" />
-              <span className="text-[9px] font-bold leading-none text-white">
-                {currentAvatar ? 'Change' : 'Upload'}
-              </span>
-            </div>
-
-            {currentAvatar && (
-              <button
-                type="button"
-                onClick={handleRemovePhoto}
-                className="absolute top-1 right-1 p-0.5 bg-rose-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-rose-700 shadow-xs no-print"
-                title="Remove photo"
+        {/* Centered Bold Two-Tone Student Name (First part Black, Accent part Class Color) */}
+        <div className="text-center mb-2 leading-tight px-1">
+          <span
+            className={`${
+              compact ? 'text-base' : 'text-[18px]'
+            } font-black text-slate-950 tracking-tight`}
+          >
+            {firstPart}
+          </span>
+          {accentPart && (
+            <>
+              {' '}
+              <span
+                style={{ color: classHex }}
+                className={`${
+                  compact ? 'text-base' : 'text-[18px]'
+                } font-black tracking-tight`}
               >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            )}
-
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handlePhotoUpload}
-              accept="image/*"
-              className="hidden"
-            />
-          </div>
-
-          {/* Student Information Fields */}
-          <div className="flex-1 space-y-1 text-xs min-w-0">
-            <div>
-              <span className="text-[10px] text-slate-500 font-bold block">NAME:</span>
-              <span className="font-extrabold text-slate-900 text-sm leading-tight block truncate">
-                {student.name}
+                {accentPart}
               </span>
-            </div>
-
-            <div>
-              <span className="text-[10px] text-slate-500 font-bold block">
-                FATHER&apos;S NAME:
-              </span>
-              <span className="font-semibold text-slate-800 leading-tight block truncate">
-                {student.fatherName}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-              <div>
-                <span className="text-[9px] text-slate-500 font-bold block">CLASS:</span>
-                <span
-                  className="font-black text-xs px-1.5 py-0.5 rounded text-white inline-block"
-                  style={{ backgroundColor: clsMeta.hex }}
-                >
-                  {schoolClass ? schoolClass.name : clsMeta.displayName}
-                </span>
-              </div>
-              <div>
-                <span className="text-[9px] text-slate-500 font-bold block">CATEGORY:</span>
-                <span className="font-bold text-slate-800 text-xs">
-                  {student.admissionCategory || 'F'} (Sec {schoolClass?.section || 'A'})
-                </span>
-              </div>
-            </div>
-          </div>
+            </>
+          )}
         </div>
 
-        {/* Admission Number & Generated QR Code Box */}
-        <div className="bg-emerald-50/90 rounded-xl p-2.5 border border-emerald-300 flex items-center justify-between gap-2">
-          <div className="space-y-1 min-w-0">
-            <span className="text-[9px] font-black text-emerald-950 uppercase block">
-              ADMISSION NUMBER (QR CODE):
+        {/* Compact Student Details (Strictly NO Father CNIC or Private Fields) */}
+        <div className="border-t border-b border-slate-200 py-1.5 px-1 mb-2.5 text-[10px] space-y-0.5 leading-snug">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 shrink-0">Father:</span>
+            <span className="font-extrabold text-slate-900 truncate text-right">
+              {student.fatherName}
             </span>
-            <span className="font-mono text-sm font-black text-emerald-950 bg-white px-2.5 py-0.5 rounded-lg border border-emerald-400 inline-block shadow-2xs">
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 shrink-0">Adm No.:</span>
+            <span className="font-mono font-black text-slate-900 truncate">
               {student.admissionNo}
             </span>
-            <div className="text-[10px] text-slate-600 font-mono truncate">
-              B-Form: {student.bFormNo || 'N/A'}
-            </div>
-            <div className="text-[9px] text-emerald-800 font-bold flex items-center gap-1">
-              <QrCodeIcon className="w-3 h-3 shrink-0 text-emerald-700" />
-              <span>Scan in QR Attendance Scanner</span>
-            </div>
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 shrink-0">Class / Roll:</span>
+            <span style={{ color: classHex }} className="font-black truncate">
+              {classLabel} • Roll #{student.rollNo || '01'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 shrink-0">DOB:</span>
+            <span className="font-bold text-slate-800">{DateFormatter.format(student.dob)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 shrink-0">Age:</span>
+            <span className="font-extrabold text-slate-900">{detailedAge}</span>
+          </div>
+        </div>
 
-          {/* Real Generated QR Code on Admission Number */}
-          <div className="w-20 h-20 bg-white p-1 rounded-xl border-2 border-emerald-600 shadow-xs flex items-center justify-center shrink-0">
+        {/* Centered Scannable QR Code (Encodes Permanent Student ID Securely) */}
+        <div className="flex flex-col items-center justify-center">
+          <div
+            style={{ borderColor: classHex }}
+            className={`${
+              compact ? 'w-[86px] h-[86px]' : 'w-[98px] h-[98px]'
+            } bg-white p-1 rounded-xl border-2 shadow-2xs flex items-center justify-center`}
+          >
             {qrCodeDataUrl ? (
               <img
                 src={qrCodeDataUrl}
-                alt={`QR Code for ${student.admissionNo}`}
+                alt={`QR Code for ${student.name}`}
                 className="w-full h-full object-contain"
               />
             ) : (
-              <div className="w-full h-full bg-slate-100 flex items-center justify-center text-slate-400 text-[10px]">
+              <div className="w-full h-full bg-slate-100 flex items-center justify-center text-slate-400 text-[9px] font-bold">
                 QR...
               </div>
             )}
           </div>
-        </div>
-
-        {/* Footer Meta & Action Buttons */}
-        <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[9px] text-slate-600">
-          <div>
-            <span className="block font-bold text-slate-700">
-              Adm Date: {student.admissionDate}
-            </span>
-            <span>Contact: {student.contactNo || student.mobileNo || '+92 922 510000'}</span>
-          </div>
-
-          {!showModalControls && (onEdit || onDelete || onViewProfile) ? (
-            <div className="flex items-center gap-1 no-print">
-              <button
-                type="button"
-                onClick={handlePrintIdCard}
-                className="px-2 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[10px] flex items-center gap-1 shadow-2xs"
-                title="Print Student ID Card"
-              >
-                <Printer size={12} />
-                <span>Print</span>
-              </button>
-              {onViewProfile && (
-                <button
-                  type="button"
-                  onClick={() => onViewProfile(student)}
-                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                  title="View Full Profile"
-                >
-                  <Eye size={13} />
-                </button>
-              )}
-              {onEdit && (
-                <button
-                  type="button"
-                  onClick={() => onEdit(student)}
-                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                  title="Edit Student"
-                >
-                  <Edit3 size={13} />
-                </button>
-              )}
-              {onDelete && (
-                <button
-                  type="button"
-                  onClick={() => onDelete(student)}
-                  className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600"
-                  title="Delete Student"
-                >
-                  <Trash2 size={13} />
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="text-center w-28 border-t border-slate-400 pt-0.5">
-              <span className="font-bold text-slate-800 block">Headmaster</span>
-              <span className="text-[8px] text-slate-500">GPS Chambai Kohat</span>
-            </div>
-          )}
+          <span className="mt-1 text-[8.5px] font-extrabold text-slate-500 tracking-wider uppercase">
+            GPS CHAMBAI KOHAT • {student.id}
+          </span>
         </div>
       </div>
+
+      {/* Inline Card Action Controls (no-print) */}
+      {!showModalControls && (onEdit || onDelete || onViewProfile) && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="px-3 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-1.5 no-print"
+        >
+          <button
+            type="button"
+            onClick={handlePrintIdCard}
+            style={{ backgroundColor: classHex, color: classHex === '#FFC000' ? '#0F172A' : '#FFFFFF' }}
+            className="gps-btn gps-btn-sm flex-1 shadow-2xs"
+            title="Print QR Student ID Card"
+          >
+            <Printer size={14} />
+            <span>ID Card</span>
+          </button>
+          {onViewProfile && (
+            <button
+              type="button"
+              onClick={() => onViewProfile(student)}
+              className="gps-btn-icon bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+              title="Open Official Student Profile"
+              aria-label="Open Official Student Profile"
+            >
+              <Eye size={15} />
+            </button>
+          )}
+          {onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(student)}
+              className="gps-btn-icon bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+              title="Edit Student"
+              aria-label="Edit Student"
+            >
+              <Edit3 size={15} />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete(student)}
+              className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+              title="Archive / Delete Student"
+              aria-label="Archive / Delete Student"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 
+  useOverlayBackHandler(Boolean(showModalControls && onClose), () => onClose?.(), 'student_id_card');
+
   if (!showModalControls) {
-    return cardContent;
+    return cardVisual;
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
       <div className="bg-white rounded-3xl shadow-2xl p-4 sm:p-5 border border-slate-200 flex flex-col items-center max-h-[92vh] overflow-y-auto w-full max-w-md">
-        <div className="w-full flex items-center justify-between pb-3 mb-3 border-b no-print">
-          <span className="font-black text-slate-900 text-sm flex items-center gap-1.5">
-            <QrCodeIcon className="w-4 h-4 text-emerald-700" />
-            <span>
-              {currentLang === 'ur' ? 'طالب علم شناختی کارڈ' : 'Student Identity Card (QR)'}
+        <div className="w-full gps-module-header pb-3 mb-3 border-b border-slate-200 no-print">
+          <span className="font-black text-slate-900 text-sm flex items-center gap-1.5 min-w-0">
+            <QrCodeIcon style={{ color: classHex }} className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              {currentLang === 'ur' ? 'طالب علم شناختی کارڈ' : 'QR Student Identity Card'}
             </span>
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="gps-btn-toolbar">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1"
+              className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
             >
-              <Camera className="w-3.5 h-3.5 text-emerald-700" />
+              <Camera size={14} style={{ color: classHex }} />
               <span>Photo</span>
             </button>
             <button
               type="button"
               onClick={handlePrintIdCard}
-              className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black text-xs flex items-center gap-1 shadow-sm"
+              style={{ backgroundColor: classHex, color: classHex === '#FFC000' ? '#0F172A' : '#FFFFFF' }}
+              className="gps-btn gps-btn-sm shadow-sm"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Card</span>
+              <Printer size={14} />
+              <span>Print</span>
             </button>
             {onClose && (
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-xl text-slate-500 hover:text-slate-800 bg-slate-100"
+                className="gps-btn-icon text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200"
+                aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X size={16} />
               </button>
             )}
           </div>
         </div>
 
-        {cardContent}
+        {cardVisual}
       </div>
     </div>
   );

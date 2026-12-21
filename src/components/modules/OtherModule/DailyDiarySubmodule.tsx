@@ -25,6 +25,9 @@ import {
   getSubjectsForClass,
 } from '../../../utils/classColors';
 import { printHtmlDocument } from '../../../services/printAndFileService';
+import { useModuleBottomActions } from '../../common/GlobalBottomActionBar';
+import { DateFormatter } from '../../../utils/dateFormatter';
+import { FormattedDateInput } from '../../common/FormattedDateInput';
 
 interface DailyDiarySubmoduleProps {
   onBack: () => void;
@@ -39,7 +42,7 @@ export const DailyDiarySubmodule: React.FC<DailyDiarySubmoduleProps> = ({
   const [diaries, setDiaries] = useState<StudentDailyDiaryItem[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>('all');
   const [selectedDate, setSelectedDate] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
+    return DateFormatter.todayIso();
   });
   const [showModal, setShowModal] = useState<boolean>(false);
   const [editingDiary, setEditingDiary] = useState<StudentDailyDiaryItem | null>(null);
@@ -144,7 +147,7 @@ export const DailyDiarySubmodule: React.FC<DailyDiarySubmoduleProps> = ({
       StorageService.saveNotification({
         id: `notif-diary-${Date.now()}`,
         title: `Daily Diary: ${classMeta.displayName} - ${subject}`,
-        message: `Homework assigned: ${homework.trim() || 'Review classroom activities'}. Due Date: ${dueDate || selectedDate}.`,
+        message: `Homework assigned: ${homework.trim() || 'Review classroom activities'}. Due Date: ${DateFormatter.format(dueDate || selectedDate)}.`,
         category: 'Academic',
         date: selectedDate,
         read: false,
@@ -168,7 +171,7 @@ export const DailyDiarySubmodule: React.FC<DailyDiarySubmoduleProps> = ({
     const text = `*گورنمنٹ پرائمری سکول چمبئی کوہاٹ*
 *طلبہ کی روزمرہ ڈائری (Student Daily Diary)*
 ------------------------------------
-📅 *تاریخ:* ${diary.date}
+📅 *تاریخ:* ${DateFormatter.format(diary.date)}
 🏫 *کلاس:* ${diary.className}
 📖 *مضمون:* ${diary.subject}
 ✏️ *کلاس ورک (Classwork):*
@@ -177,7 +180,7 @@ ${diary.classworkActivity || 'تدریسی سرگرمی مکمل کروائی گ
 🏠 *ہوم ورک (Homework):*
 ${diary.homeworkTask || 'کوئی مخصوص ہوم ورک نہیں۔'}
 
-🗓️ *مکمل کرنے کی تاریخ:* ${diary.dueDate || diary.date}
+🗓️ *مکمل کرنے کی تاریخ:* ${DateFormatter.format(diary.dueDate || diary.date)}
 👨‍🏫 *معلم / نگران:* ${diary.teacherName || 'GPS Chambai'}
 ${diary.specialInstructions ? `📢 *والدین کے لیے خصوصی ہدایت:*\n${diary.specialInstructions}` : ''}
 ------------------------------------
@@ -209,7 +212,7 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
           <td style="font-weight:bold;">${d.subject}</td>
           <td>${d.classworkActivity || '—'}</td>
           <td style="font-weight:bold;color:#1e3a8a;">${d.homeworkTask || '—'}</td>
-          <td style="text-align:center;">${d.dueDate || d.date}</td>
+          <td style="text-align:center;">${DateFormatter.format(d.dueDate || d.date)}</td>
           <td>${d.teacherName || '—'}</td>
           <td style="font-size:11px;">${d.specialInstructions || '—'}</td>
         </tr>
@@ -218,10 +221,10 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
       .join('');
 
     printHtmlDocument(
-      `Daily Diary Sheet - ${filterTitle} (${selectedDate})`,
+      `Daily Diary Sheet - ${filterTitle} (${DateFormatter.format(selectedDate)})`,
       `
         <div style="margin-bottom:12px;font-size:13px;">
-          <strong>Date:</strong> ${selectedDate} &nbsp;|&nbsp;
+          <strong>Date:</strong> ${DateFormatter.format(selectedDate)} &nbsp;|&nbsp;
           <strong>Grade/Class:</strong> ${filterTitle} &nbsp;|&nbsp;
           <strong>Total Subjects/Tasks:</strong> ${filteredRows.length}
         </div>
@@ -261,20 +264,44 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
     (d) => d.date === selectedDate && (selectedClassId === 'all' || d.classId === selectedClassId)
   );
 
+  useModuleBottomActions(
+    'other_daily_diary',
+    [
+      {
+        id: 'back',
+        label: 'Back',
+        labelUr: 'واپس',
+        icon: <ArrowLeft size={15} />,
+        variant: 'neutral',
+        onClick: onBack,
+      },
+      {
+        id: 'add_daily_diary',
+        label: 'Add Diary',
+        labelUr: 'نئی ڈائری',
+        icon: <Plus size={15} />,
+        variant: 'warning',
+        onClick: () => handleOpenAddModal(),
+      },
+      {
+        id: 'print_daily_diary',
+        label: 'Print Diary',
+        labelUr: 'پرنٹ ڈائری',
+        icon: <Printer size={15} />,
+        variant: 'primary',
+        onClick: handlePrintDailyDiary,
+      },
+    ],
+    [selectedDate, selectedClassId, diaries.length, lang]
+  );
+
   return (
     <div className="p-3.5 space-y-4 pb-12 animate-fade-in select-none">
       {/* Header */}
-      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 text-white rounded-3xl p-4 shadow-lg flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center transition-all active:scale-95 shrink-0"
-            aria-label="Go Back"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div>
-            <div className="flex items-center gap-2">
+      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 text-white rounded-3xl p-4 shadow-lg gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-500/25 text-emerald-200 px-2.5 py-0.5 rounded-full border border-emerald-400/30">
                 Teacher &amp; Student Daily Log
               </span>
@@ -282,28 +309,10 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
                 طلبہ کی روزمرہ ڈائری
               </span>
             </div>
-            <h2 className="text-lg font-black tracking-tight mt-0.5">
+            <h2 className="text-lg font-black tracking-tight mt-0.5 truncate">
               {lang === 'ur' ? 'طلبہ کی روزمرہ ڈائری اور ہوم ورک' : 'Student Daily Diary'}
             </h2>
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            onClick={handlePrintDailyDiary}
-            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95"
-            title="Print Class Daily Diary"
-          >
-            <Printer size={15} />
-            <span className="hidden sm:inline">Print Diary</span>
-          </button>
-          <button
-            onClick={() => handleOpenAddModal()}
-            className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
-          >
-            <Plus size={16} />
-            <span>Add Daily Diary</span>
-          </button>
         </div>
       </div>
 
@@ -326,39 +335,41 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                 Diary Date (تاریخ)
               </span>
-              <input
-                type="date"
+              <FormattedDateInput
                 value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="text-xs font-black text-slate-900 border border-slate-300 rounded-lg px-2 py-1 bg-slate-50 focus:outline-none focus:border-emerald-600"
+                onChange={(val) => setSelectedDate(val)}
+                aria-label="Diary Date"
+                className="text-xs font-black text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1 bg-slate-50"
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="gps-btn-toolbar">
             <button
               onClick={() => {
-                const d = new Date(selectedDate);
-                d.setDate(d.getDate() - 1);
-                setSelectedDate(d.toISOString().split('T')[0]);
+                const iso = DateFormatter.toIsoDate(selectedDate) || DateFormatter.todayIso();
+                const [y, m, day] = iso.split('-').map(Number);
+                const d = new Date(y, m - 1, day - 1);
+                setSelectedDate(DateFormatter.toIsoDate(d));
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+              className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
             >
               &larr; Prev Day
             </button>
             <button
-              onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 hover:bg-emerald-200 text-xs font-black"
+              onClick={() => setSelectedDate(DateFormatter.todayIso())}
+              className="gps-btn gps-btn-sm bg-emerald-100 text-emerald-900 hover:bg-emerald-200 border-emerald-200"
             >
               Today (آج)
             </button>
             <button
               onClick={() => {
-                const d = new Date(selectedDate);
-                d.setDate(d.getDate() + 1);
-                setSelectedDate(d.toISOString().split('T')[0]);
+                const iso = DateFormatter.toIsoDate(selectedDate) || DateFormatter.todayIso();
+                const [y, m, day] = iso.split('-').map(Number);
+                const d = new Date(y, m - 1, day + 1);
+                setSelectedDate(DateFormatter.toIsoDate(d));
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+              className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
             >
               Next Day &rarr;
             </button>
@@ -370,16 +381,19 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1.5 block">
             Filter by Grade / Class (تمام کلاسز):
           </span>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          <div className="gps-class-row">
             <button
               onClick={() => setSelectedClassId('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all shrink-0 ${
+              className={`min-h-[30px] px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer shrink-0 flex items-center gap-1 ${
                 selectedClassId === 'all'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-black text-white border-black shadow-xs'
+                  : 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
               }`}
             >
-              All Classes ({diaries.filter((d) => d.date === selectedDate).length})
+              <span>All</span>
+              <span className="text-[9px] tabular-nums opacity-85">
+                ({diaries.filter((d) => d.date === selectedDate).length})
+              </span>
             </button>
             {OFFICIAL_SIX_CLASSES.map((cls) => {
               const count = diaries.filter(
@@ -387,23 +401,25 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
               ).length;
               const isSelected = selectedClassId === cls.id;
               const hex = getClassHexColor(cls.id);
+              const isYellow = hex.toUpperCase() === '#FFC000';
               return (
                 <button
                   key={cls.id}
                   onClick={() => setSelectedClassId(cls.id)}
+                  data-preserve-dark-text={isSelected && isYellow ? 'true' : undefined}
                   style={{
                     backgroundColor: isSelected ? hex : undefined,
-                    color: isSelected ? '#FFFFFF' : undefined,
+                    color: isSelected ? (isYellow ? '#0F172A' : '#FFFFFF') : undefined,
                     borderColor: hex,
                   }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black border transition-all shrink-0 flex items-center gap-1 ${
+                  className={`min-h-[30px] px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer shrink-0 flex items-center gap-1 ${
                     isSelected ? 'shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <span>{cls.displayName}</span>
+                  <span>{cls.shortCode}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      isSelected ? 'bg-black/25 text-white' : 'bg-slate-100 text-slate-600'
+                    className={`text-[9px] px-1 rounded font-bold tabular-nums ${
+                      isSelected ? 'bg-black/20' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
                     {count}
@@ -424,7 +440,7 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
             </div>
             <div>
               <h3 className="text-sm font-black text-slate-800">
-                No Diary Recorded for {selectedDate}
+                No Diary Recorded for {DateFormatter.format(selectedDate)}
               </h3>
               <p className="text-xs text-slate-500 max-w-sm mx-auto mt-0.5">
                 Record classroom activities and daily homework tasks for your students. Parents can be notified immediately via WhatsApp or app alerts.
@@ -432,9 +448,9 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
             </div>
             <button
               onClick={() => handleOpenAddModal()}
-              className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm hover:bg-emerald-600"
+              className="gps-btn bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-700 shadow-sm mx-auto"
             >
-              <Plus size={15} />
+              <Plus size={16} />
               <span>Record First Diary Entry</span>
             </button>
           </div>
@@ -476,28 +492,30 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="gps-icon-bar">
                     <button
                       onClick={() => handleNotifyParentsWhatsApp(diary)}
-                      className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 shadow-2xs"
+                      className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-2xs"
                       title="Share to Parents via WhatsApp"
                     >
-                      <Share2 size={12} />
-                      <span className="hidden xs:inline">WhatsApp</span>
+                      <Share2 size={16} />
+                      <span>WhatsApp</span>
                     </button>
                     <button
                       onClick={() => handleOpenEditModal(diary)}
-                      className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                      className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+                      aria-label="Edit Diary"
                       title="Edit"
                     >
-                      <Edit3 size={14} />
+                      <Edit3 size={16} />
                     </button>
                     <button
                       onClick={() => handleDeleteDiary(diary.id, diary.subject)}
-                      className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600"
+                      className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+                      aria-label="Delete Diary"
                       title="Delete"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
@@ -536,7 +554,7 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
                     </div>
                     <div className="flex items-center gap-1 text-slate-600 font-semibold">
                       <Clock size={13} className="text-blue-700" />
-                      <span>Due Date: <strong className="text-slate-900">{diary.dueDate || diary.date}</strong></span>
+                      <span>Due Date: <strong className="text-slate-900">{DateFormatter.format(diary.dueDate || diary.date)}</strong></span>
                     </div>
                   </div>
 
@@ -578,7 +596,9 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600"
+                className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-200"
+                aria-label="Close"
+                title="Close"
               >
                 <X size={16} />
               </button>
@@ -624,11 +644,11 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
                 <label className="block text-[11px] font-black text-slate-700 mb-1">
                   Diary Date (تاریخ)
                 </label>
-                <input
-                  type="date"
+                <FormattedDateInput
                   required
                   value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
+                  onChange={(val) => setSelectedDate(val)}
+                  aria-label="Diary Date"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50"
                 />
               </div>
@@ -636,10 +656,10 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
                 <label className="block text-[11px] font-black text-slate-700 mb-1">
                   Due Date (ہوم ورک مکمل کرنے کی تاریخ)
                 </label>
-                <input
-                  type="date"
+                <FormattedDateInput
                   value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
+                  onChange={(val) => setDueDate(val)}
+                  aria-label="Due Date"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50"
                 />
               </div>
@@ -727,19 +747,19 @@ _Govt Primary School Chambai Kohat (EMIS: 16454)_`;
             </div>
 
             {/* Actions */}
-            <div className="flex gap-2 pt-2">
+            <div className="gps-btn-row pt-2">
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+                className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-md"
+                className="gps-btn bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-700 shadow-md"
               >
-                <Send size={14} />
+                <Send size={16} />
                 <span>{editingDiary ? 'Update Diary' : 'Save & Publish Diary'}</span>
               </button>
             </div>

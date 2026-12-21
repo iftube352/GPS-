@@ -19,6 +19,7 @@ export interface Book {
   classId?: string;
   className?: string;
   subject: string;
+  language?: string;
   description?: string;
   author?: string;
   pages?: number;
@@ -26,6 +27,8 @@ export interface Book {
   pdfFileName?: string;
   pdfDataUrl?: string; // base64 or blob url
   fileUrl?: string;
+  storageFileId?: string;
+  mimeType?: string;
   fileSize?: string;
   dateAdded?: string;
   uploadedAt?: string;
@@ -85,40 +88,192 @@ export type Gender = 'Male' | 'Female' | 'Other';
 export type AdmissionCategory = 'D' | 'G' | 'P' | 'F';
 export type AdmissionCategoryCode = AdmissionCategory;
 
+export interface FormRevisionEntry {
+  id: string;
+  timestamp: string;
+  formType: 'adm_form' | 'student_profile' | 'admission_record';
+  summary: string;
+  changedFields: string[];
+  editedBy?: string;
+}
+
+export interface StudentUrduFields {
+  nameUr?: string;
+  fatherNameUr?: string;
+  religionUr?: string;
+  nationUr?: string;
+  fatherJobUr?: string;
+  permanentAddressUr?: string;
+  currentAddressUr?: string;
+  motherTongueUr?: string;
+  remarksUr?: string;
+  romanUrduName?: string;
+  romanUrduNotes?: string;
+}
+
+export interface AdmFormCustomData {
+  admissionFee?: string;
+  dobInWordsEn?: string;
+  dobInWordsUr?: string;
+  declarationEn?: string;
+  declarationUr?: string;
+  customLabelsEn?: Record<string, string>;
+  customLabelsUr?: Record<string, string>;
+  lastLanguageMode?: 'en' | 'ur';
+  updatedAt?: string;
+}
+
+export interface StudentProfileExtendedData {
+  motherTongue?: string;
+  bloodGroup?: string;
+  emergencyContact?: string;
+  previousSchool?: string;
+  guardianRelation?: string;
+  medicalNotes?: string;
+  hobbies?: string;
+  teacherRemarks?: string;
+  teacherRemarksUr?: string;
+  additionalNotes?: string;
+  additionalNotesUr?: string;
+  academicNotes?: string;
+  thirdTermMarks?: Record<string, string>;
+  updatedAt?: string;
+}
+
 export interface Student {
   id: string;
   admissionNo: string;
   rollNo?: string;
   admissionDate: string;
-  admissionCategory?: AdmissionCategory; // D = Dropout, G = Government, P = Private, F = Fresh
+  admissionCategory?: AdmissionCategory; // D = Dropout/Re-admission, G = Government, P = Private, F = Frish
+  enrolmentType?: AdmissionCategory; // Canonical alias synced with admissionCategory
   name: string;
   fatherName: string;
-  fatherCnic?: string;
+  fatherCnic?: string; // Private — never exposed in QR codes or public views
   dob: string;
-  gender?: Gender;
+  gender?: Gender | 'M' | 'F';
   mobileNo?: string;
   contactNo?: string;
+  fatherMobile?: string; // Canonical alias synced with contactNo/mobileNo
   bFormNo: string;
   classId: string;
   className?: string;
   section?: string;
-  address?: string;
+  // Optional Admission Fields (Fields 13–18 — no mandatory indicators)
+  religion?: string;
+  nation?: string;
+  fatherJob?: string;
+  fatherSalary?: string;
+  permanentAddress?: string;
+  currentAddress?: string;
+  address?: string; // Backward-compatible alias synced with permanentAddress/currentAddress
   avatarUrl?: string;
   photoUrl?: string;
-  qrToken?: string;
-  status?: 'Active' | 'StruckOff' | 'Struck_Off' | 'CertificateIssued' | string;
+  photoUpdatedAt?: string;
+  qrToken?: string; // Secure Student ID token (never contains CNIC)
+  status?: 'Active' | 'Archived' | 'StruckOff' | 'Struck_Off' | 'CertificateIssued' | 'Transferred' | 'Withdrawn' | string;
+  isArchived?: boolean;
+  archivedAt?: string;
+  archiveReason?: string;
   struckOffDate?: string;
   struckOffReason?: string;
   reAdmissionDate?: string;
   reAdmissionRemarks?: string;
   parentWhatsApp?: string;
   remarks?: string;
+  classHistory?: StudentClassHistoryEntry[];
+  originalAdmissionNo?: string;
+  originalAdmissionDate?: string;
+  originalClassId?: string;
+  originalClassName?: string;
+  admissionHistory?: StudentAdmissionHistoryEntry[];
+  dropoutEventsCount?: number;
+  certificateNumber?: string;
+  certificateIssueDate?: string;
+  // Prompt 09: Separate Urdu/Roman Urdu fields, ADM FORM customization, Student Profile extended fields & revision log
+  urduData?: StudentUrduFields;
+  admFormData?: AdmFormCustomData;
+  profileData?: StudentProfileExtendedData;
+  revisionHistory?: FormRevisionEntry[];
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StudentClassHistoryEntry {
+  classId: string;
+  className: string;
+  rollNo?: string;
+  academicYear?: string;
+  fromDate: string;
+  toDate?: string;
+  remarks?: string;
+}
+
+export interface StudentAdmissionHistoryEntry {
+  id: string;
+  admissionNo: string;
+  admissionDate: string;
+  classId: string;
+  className: string;
+  rollNo?: string;
+  type: 'initial' | 'readmission' | 'promotion';
+  previousAdmissionNo?: string;
+  previousClassId?: string;
+  previousClassName?: string;
+  session?: string;
+  remarks?: string;
+  recordedAt: string;
 }
 
 export type StudentRecord = Student;
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Leave' | 'Late';
+
+export type SessionAttendanceCode = 'P' | 'A' | 'L';
+export type AttendanceSessionType = 'morning' | 'afterBreak';
+
+export interface StudentDailySessionStatus {
+  morning?: SessionAttendanceCode;
+  afterBreak?: SessionAttendanceCode;
+  updatedAt?: string;
+}
+
+export interface AttendanceHolidayEntry {
+  id: string;
+  classId: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AttendanceAuditEntry {
+  id: string;
+  timestamp: string;
+  classId: string;
+  date: string;
+  studentId?: string;
+  studentName?: string;
+  action:
+    | 'mark_full_day'
+    | 'edit_session'
+    | 'clear_day'
+    | 'mark_all_present'
+    | 'mark_holiday'
+    | 'edit_holiday'
+    | 'remove_holiday'
+    | 'qr_scan';
+  previousValue?: string;
+  newValue?: string;
+  note?: string;
+}
+
+export type AttendanceRegisterSortOption =
+  | 'roll_no'
+  | 'admission_no'
+  | 'name'
+  | 'date_of_admission'
+  | 'new_admit';
 
 export interface AttendanceRecord {
   id: string;
@@ -127,7 +282,9 @@ export interface AttendanceRecord {
   date: string; // YYYY-MM-DD
   status?: AttendanceStatus;
   records?: Record<string, any>;
+  sessions?: Record<string, StudentDailySessionStatus>;
   notes?: string;
+  updatedAt?: string;
 }
 
 export interface ExamSubjectMark {
@@ -284,6 +441,7 @@ export interface SchoolSettings {
   province: string;
   passingPercentage: number;
   academicYear: string;
+  sessionStartDate?: string;
   contactPhone: string;
   headmasterName: string;
 }
@@ -332,6 +490,11 @@ export interface StaffMember {
   photoUrl?: string;
   address?: string;
   emergencyContact?: string;
+  dob?: string;
+  officePhone?: string;
+  idMark?: string;
+  bloodGroup?: string;
+  qrToken?: string;
 }
 
 export type Staff = StaffMember;
@@ -530,6 +693,90 @@ export interface ClassEnrolmentBreakdown {
   totalEnrolment: number;
 }
 
+export interface MonthlyNewAdmissionCategoryEntry {
+  id: string;
+  label: string;
+  monthValues: string[]; // 12 editable cells for APR..MAR
+}
+
+export interface MonthlyNewAdmissionClassBlock {
+  id: string;
+  classId: string; // 'c-kachi' | 'c-1' | 'c-2' | 'c-3' | 'c-4' | 'c-5'
+  classLabel: string; // 'N' | 'PREP' | '1ST' | '2ND' | '3RD' | '4TH' | '5TH'
+  hexColor: string; // '#00B050', '#00B0F0', '#FFC000', '#FF3399', '#CC00CC', '#FF0000'
+  textHex: string; // '#FFFFFF' or '#0F172A'
+  categories: MonthlyNewAdmissionCategoryEntry[];
+}
+
+export interface MonthlyNewAdmissionClassRow {
+  classId: string;
+  className: string;
+  urduName?: string;
+  hexColor: string;
+  previousEnrolment: number;
+  freshF: number;
+  govtG: number;
+  privateP: number;
+  dropoutD: number;
+  newAdmissionTotal: number;
+  struckOff: number;
+  slcIssued: number;
+  currentTotal: number;
+  boysCount: number;
+  girlsCount: number;
+  remarks: string;
+}
+
+export interface MonthlyNewAdmissionSheet {
+  monthKey: string; // Active month key e.g. YYYY-MM
+  monthLabel: string;
+  academicSession: string;
+  schoolName: string;
+  emisCode: string;
+  inchargeName: string;
+  headmasterName: string;
+  notes: string;
+  headerTitle?: string;
+  activeMonthIndex?: number; // 0=APR..11=MAR
+  monthColumns?: string[]; // 12 editable month headers APR..MAR
+  classBlocks?: MonthlyNewAdmissionClassBlock[];
+  registerEntryRow?: string[]; // List entry in Admission/Withdrawal Register (Admission No and Date) per month
+  dcmaVisitRow?: string[]; // DCMA Visit Date per month
+  rows: MonthlyNewAdmissionClassRow[];
+  updatedAt: string;
+}
+
+export interface DailyEnrollmentFormMeta {
+  sessionYear: string;
+  startDate: string;
+  endDate: string;
+  directorate: string;
+  district: string;
+  schoolGender: string;
+  schoolName: string;
+}
+
+export interface DailyEnrollmentRecord {
+  id: string;
+  enrollmentDate: string; // YYYY-MM-DD
+  admissionNo: string;
+  studentName: string;
+  fatherName: string;
+  gender: 'Male' | 'Female';
+  classId: string;
+  className: string;
+  category: 'F' | 'G' | 'P' | 'D';
+  freshCount?: number;
+  dropoutCount?: number;
+  privateCount?: number;
+  govtCount?: number;
+  previousSchool?: string;
+  contactNo?: string;
+  remarks?: string;
+  createdAt: string;
+}
+
+
 // PART 12: Certificate Issue Record
 export interface CertificateIssueRecord {
   id: string;
@@ -542,6 +789,10 @@ export interface CertificateIssueRecord {
   className: string;
   dob?: string;
   admissionDate?: string;
+  originalAdmissionClass?: string;
+  originalAdmissionDate?: string;
+  certificateNumber?: string;
+  session?: string;
   certificateIssue?: 'Yes' | 'No';
   certificateIssued?: 'Yes' | 'No';
   certificateType: 'Original' | 'Duplicate';
@@ -562,10 +813,80 @@ export interface StruckOffRecord {
   rollNo: string;
   classId: string;
   className: string;
+  previousClassId?: string;
+  previousClassName?: string;
+  originalAdmissionDate?: string;
   struckOffDate: string;
   remarks: string;
+  session?: string;
   isRestored?: boolean;
+  reAdmitted?: boolean;
+  reAdmittedDate?: string;
+  newAdmissionNo?: string;
+  newClassId?: string;
+  newClassName?: string;
   createdAt?: string;
+}
+
+export interface AwardListSubjectMeta {
+  key: string;
+  label: string;
+  maxMarks: number;
+}
+
+export interface SavedAwardListStudentRow {
+  studentId: string;
+  admissionNo: string;
+  rollNo: string;
+  studentName: string;
+  fatherName: string;
+  marks: Record<string, number>;
+  totalObtained: number;
+  totalMax: number;
+  percentage: number;
+  grade: string;
+  position: string | number;
+  passStatus: 'Pass' | 'Fail' | string;
+}
+
+export interface SavedAwardListSnapshot {
+  id: string;
+  classId: string;
+  className: string;
+  semester: string;
+  session: string;
+  examTitle: string;
+  date: string;
+  passingPercent: number;
+  subjects: AwardListSubjectMeta[];
+  rows: SavedAwardListStudentRow[];
+  updatedAt: string;
+}
+
+export interface StudentLifecycleStats {
+  totalActive: number;
+  totalStruckOff: number;
+  currentStruckOff: number;
+  totalReAdmitted: number;
+  totalCertificateIssued: number;
+  netDropout: number;
+  totalDropoutEvents: number;
+  classWise: Array<{
+    classId: string;
+    className: string;
+    active: number;
+    struckOff: number;
+    reAdmitted: number;
+    certificateIssued: number;
+    netDropout: number;
+  }>;
+  sessionWise: Array<{
+    session: string;
+    struckOff: number;
+    reAdmitted: number;
+    certificateIssued: number;
+    netDropout: number;
+  }>;
 }
 
 // PART 17: Semester Examination Paper Generator
@@ -580,6 +901,40 @@ export type ExamQuestionCategory =
   | 'Application Writing'
   | 'Essay Writing';
 
+export type PaperLanguageCode = 'en' | 'ur' | 'ps' | 'ar';
+
+export interface PaperLanguageFontConfig {
+  language: PaperLanguageCode;
+  fontId: string;
+  isBold: boolean;
+  fontSizePt: number;
+  headingFontSizePt: number;
+  questionFontSizePt: number;
+  optionsFontSizePt: number;
+  instructionsFontSizePt: number;
+  lineSpacing: number;
+  paragraphSpacingPt: number;
+  textAlign: 'left' | 'right' | 'center' | 'justify';
+  textDirection: 'ltr' | 'rtl';
+  updatedAt?: string;
+}
+
+export type PaperFontSettingsMap = Record<PaperLanguageCode, PaperLanguageFontConfig>;
+
+export interface PaperFontOverride {
+  fontId?: string;
+  isBold?: boolean;
+  fontSizePt?: number;
+  headingFontSizePt?: number;
+  questionFontSizePt?: number;
+  optionsFontSizePt?: number;
+  instructionsFontSizePt?: number;
+  lineSpacing?: number;
+  paragraphSpacingPt?: number;
+  textAlign?: 'left' | 'right' | 'center' | 'justify';
+  textDirection?: 'ltr' | 'rtl';
+}
+
 export interface ExamQuestionItem {
   id: string;
   questionNumber?: number;
@@ -589,6 +944,7 @@ export interface ExamQuestionItem {
   urduText?: string;
   marks: number;
   subItems?: string[]; // e.g., words for meanings/antonyms/singular-plural
+  options?: string[]; // Optional MCQ options (A, B, C, D)
 }
 
 export interface SemesterExamPaper {
@@ -597,6 +953,8 @@ export interface SemesterExamPaper {
   classId: string;
   className: string;
   subject: string;
+  paperTitle?: string;
+  paperLanguage?: PaperLanguageCode;
   studentNamePlaceholder?: string;
   studentNameField?: string;
   examDate: string;
@@ -606,6 +964,8 @@ export interface SemesterExamPaper {
   isUrduRtl?: boolean;
   questions: ExamQuestionItem[];
   totalMarks: number;
+  paperFontOverride?: PaperFontOverride;
+  appliedFontSnapshot?: PaperLanguageFontConfig;
   updatedAt?: string;
   createdAt?: string;
 }
@@ -657,6 +1017,8 @@ export interface CustomCardAdvancedConfig {
 
 export interface HomeWallpaperConfig {
   url?: string;
+  presetId?: string;
+  bgColor?: string;
   targetMode?: 'home_screen' | 'all_cards' | 'selected_cards';
   selectedCardKeys?: string[];
   blur?: number; // 0 to 20 px
@@ -665,6 +1027,52 @@ export interface HomeWallpaperConfig {
   fit?: 'cover' | 'contain';
   overlayColor?: string;
   overlayOpacity?: number; // 0 to 85 (%)
+}
+
+export type DashboardDesignStyleId =
+  | 'design_01'
+  | 'design_02'
+  | 'design_03'
+  | 'design_04'
+  | 'design_05'
+  | 'design_06'
+  | 'design_07'
+  | 'design_08'
+  | 'design_09'
+  | 'design_10'
+  | 'design_11';
+
+export type CardVisualFinishId =
+  | '3d_glassmorphism'
+  | 'minimalist_crystal'
+  | 'vibrant_frosted'
+  | 'metallic_edge'
+  | 'natural_glass'
+  | 'futuristic_glow'
+  | 'eco_glass'
+  | 'original_solid';
+
+export type DashboardCardFinishId = Exclude<CardVisualFinishId, 'original_solid'>;
+
+export interface DashboardWallpaperConfig {
+  url?: string;
+  presetId?: string;
+  bgColor?: string;
+  designStyleId?: DashboardDesignStyleId;
+  dashboardCardDesign?: DashboardCardFinishId | 'none';
+  dashboardTemplateFilters?: Partial<Record<DashboardDesignStyleId, DashboardCardFinishId | 'none'>>;
+  homeCardDesign?: CardVisualFinishId;
+  otherCardDesign?: CardVisualFinishId;
+  applyBackgroundEverywhere?: boolean;
+  homeCards3dGlass?: boolean;
+  otherCards3dGlass?: boolean;
+  blur?: number; // 0 to 16 px
+  brightness?: number; // 50 to 140 (%)
+  opacity?: number; // 20 to 100 (%)
+  fit?: 'cover' | 'contain';
+  overlayColor?: string;
+  overlayOpacity?: number; // 0 to 70 (%)
+  cardGlassOpacity?: number; // 15 to 75 (%)
 }
 
 export type HomeBottomButtonId = 'storage' | 'move_card' | 'view_mode' | 'customize';
@@ -702,6 +1110,182 @@ export type SupportedFileFormatKey =
   | 'ZIP'
   | 'RAR';
 
+export interface CustomModuleRecordItem {
+  id: string;
+  title: string;
+  category: string;
+  date: string;
+  referenceNo?: string;
+  description: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  attachmentFormat?: string;
+  createdAt: string;
+}
+
+export interface CustomModuleDefinition {
+  id: ActiveScreen;
+  customKey: string;
+  en: string;
+  ur: string;
+  desc: string;
+  gradientFrom: string;
+  gradientTo: string;
+  shadowColor: string;
+  iconKey?: string;
+  customIconDataUrl?: string;
+  parentLocation: 'home' | 'other' | string;
+  records?: CustomModuleRecordItem[];
+  createdAt: string;
+}
+
+export type FontAssignmentScope =
+  | 'appWide'
+  | 'urdu'
+  | 'english'
+  | 'pashto'
+  | 'arabic'
+  | 'heading'
+  | 'body'
+  | 'button'
+  | 'navigation'
+  | 'table'
+  | 'documentPreview'
+  | 'certificateReport'
+  | 'menuAndButton';
+
+export interface AppFontPreferences {
+  appWide?: string;
+  urdu?: string;
+  english?: string;
+  pashto?: string;
+  arabic?: string;
+  heading?: string;
+  body?: string;
+  button?: string;
+  navigation?: string;
+  table?: string;
+  documentPreview?: string;
+  certificateReport?: string;
+  menuAndButton?: string;
+}
+
+export type TypographyGlobalSlotKey =
+  | 'defaultApp'
+  | 'urdu'
+  | 'english'
+  | 'pashto'
+  | 'arabic'
+  | 'heading'
+  | 'body'
+  | 'button'
+  | 'navigation'
+  | 'table';
+
+export interface TypographyStyleOptions {
+  fontId?: string;
+  fontSize?: number; // Legacy px (10..42) or pt when fontSizeUnit === 'pt'
+  fontSizePt?: number; // Explicit pt size (8..36)
+  fontSizeUnit?: 'px' | 'pt';
+  fontWeight?: number; // 300..900
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  letterSpacing?: number; // px (-2..6)
+  lineHeight?: number; // 1.0..3.0
+  textAlign?: 'inherit' | 'left' | 'center' | 'right' | 'justify';
+  direction?: 'inherit' | 'ltr' | 'rtl';
+  textColor?: string;
+}
+
+export interface GlobalTypographyConfig {
+  defaultApp: TypographyStyleOptions;
+  urdu: TypographyStyleOptions;
+  english: TypographyStyleOptions;
+  pashto?: TypographyStyleOptions;
+  arabic?: TypographyStyleOptions;
+  heading: TypographyStyleOptions;
+  body: TypographyStyleOptions;
+  button: TypographyStyleOptions;
+  navigation: TypographyStyleOptions;
+  table: TypographyStyleOptions;
+}
+
+export interface ModuleTypographyConfig {
+  enabled: boolean;
+  fontId?: string;
+  urduFontId?: string;
+  englishFontId?: string;
+  pashtoFontId?: string;
+  arabicFontId?: string;
+  headingFontId?: string;
+  cardSubtitleFontId?: string;
+  cardLabelFontId?: string;
+  bodyFontId?: string;
+  buttonFontId?: string;
+  smallInfoFontId?: string;
+  fontSize?: number;
+  fontSizePt?: number;
+  fontSizeUnit?: 'px' | 'pt';
+  headingSize?: number;
+  subtitleSize?: number;
+  bodySize?: number;
+  buttonSize?: number;
+  smallInfoSize?: number;
+  fontWeight?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  lineHeight?: number;
+  letterSpacing?: number;
+  textAlign?: 'inherit' | 'left' | 'center' | 'right' | 'justify';
+  direction?: 'inherit' | 'ltr' | 'rtl';
+  textColor?: string;
+  applyToSubmodules?: boolean;
+}
+
+export type IndividualCardFontSettings = ModuleTypographyConfig;
+
+export type DocumentFontTypeKey =
+  | 'student_id_card'
+  | 'student_profile'
+  | 'admission_form'
+  | 'examination_paper'
+  | 'question_paper'
+  | 'result_sheet'
+  | 'report_card'
+  | 'student_certificate'
+  | 'staff_id_card'
+  | 'staff_certificate'
+  | 'attendance_report'
+  | 'ptc_fund_report'
+  | 'school_report'
+  | 'other_document';
+
+export interface DocumentFontConfig {
+  enabled?: boolean;
+  englishFontId?: string;
+  urduFontId?: string;
+  pashtoFontId?: string;
+  arabicFontId?: string;
+  bold?: boolean;
+  fontSizePt?: number;
+  headingFontSize?: number;
+  headingSize?: number;
+  bodyFontSize?: number;
+  bodySize?: number;
+  lineHeight?: number;
+}
+
+export type DocumentFontSettingsMap = Partial<Record<DocumentFontTypeKey, DocumentFontConfig>>;
+
+export interface AppTypographyState {
+  global: GlobalTypographyConfig;
+  modules: Record<string, ModuleTypographyConfig>;
+  documents?: DocumentFontSettingsMap;
+  updatedAt?: string;
+}
+
 export interface AppCustomizationSettings {
   appName: string;
   appSubtitle: string;
@@ -721,6 +1305,9 @@ export interface AppCustomizationSettings {
   iconSize: number; // e.g. 22 (px)
   themeMode?: 'light' | 'dark' | 'emerald' | 'royal' | 'custom';
   navBgColor?: string;
+  navCustomBgColor?: string;
+  navAutoHideEnabled?: boolean;
+  navAutoHideSeconds?: number;
   primaryAccentColor?: string;
   secondaryAccentColor?: string;
   globalTextColor?: string;
@@ -730,6 +1317,9 @@ export interface AppCustomizationSettings {
   dashboardColumns?: 1 | 2 | 3 | 4;
   homeCardOrder?: string[];
   otherCardOrder?: string[];
+  customModules?: CustomModuleDefinition[];
+  deletedModuleIds?: string[];
+  moduleLocationMap?: Record<string, string>; // moduleId -> 'home' | 'other' | parentModuleId
   cardCustomNames?: Record<string, CustomCardNameConfig>;
   cardGradientToColors?: Record<string, string>;
   cardBorderColors?: Record<string, string>;
@@ -738,9 +1328,13 @@ export interface AppCustomizationSettings {
   cardBuiltInIcons?: Record<string, string>;
   cardAdvancedConfigs?: Record<string, CustomCardAdvancedConfig>;
   wallpaperConfig?: HomeWallpaperConfig;
+  dashboardWallpaperUrl?: string;
+  dashboardWallpaperConfig?: DashboardWallpaperConfig;
   homeBottomButtonsOrder?: HomeBottomButtonId[];
   homeBottomButtonsConfig?: Record<HomeBottomButtonId, HomeBottomButtonConfig>;
   fileFormatIcons?: Partial<Record<SupportedFileFormatKey, string>>;
+  fontPreferences?: AppFontPreferences;
+  typographyConfig?: AppTypographyState;
   customThemes?: CustomThemePreset[];
   cardColors: {
     admission: string;
@@ -800,30 +1394,64 @@ export type ActiveScreen =
   | 'guides'
   | 'videos'
   | 'other'
+  | 'other_list_grid'
+  | 'other_customize'
+  | 'other_font'
+  | 'other_export'
+  | 'other_create'
+  | 'other_move'
+  | 'other_delete'
+  | 'other_files'
+  | 'other_dashboard_wallpaper'
+  | 'other_display_theme'
   | 'other_timetable'
   | 'other_results'
   | 'other_lessonplans'
   | 'other_lesson_plans'
   | 'other_attendance'
   | 'other_qr_scanner'
+  | 'teacher_attendance'
+  | 'student_attendance'
+  | 'qr_attendance'
+  | 'board_attendance'
   | 'other_certificate'
   | 'other_struck_off'
   | 'other_exam_1'
   | 'other_exam_2'
+  | 'other_award_list'
+  | 'other_exam_timetable'
   | 'other_books_demand'
   | 'other_office_data'
+  | 'other_my_scan'
   | 'other_backup'
   | 'other_daily_diary'
   | 'other_ai'
   | 'ssr'
   | 'admission'
+  | 'admission_new_admission'
+  | 'admission_students_record'
+  | 'admission_monthly_new'
+  | 'admission_daily_enrollment'
+  | 'admission_uploading'
+  | 'admission_camera'
   | 'staff'
   | 'gallery'
+  | 'gallery_images'
+  | 'gallery_stickers'
+  | 'gallery_my_scan'
+  | 'exam_hub'
+  | 'class_module_main'
+  | 'office_data_hub'
   | 'ptc_fund'
   | 'office'
   | 'books_demand'
   | 'backup_restore'
-  | 'settings';
+  | 'settings'
+  | 'file_manager'
+  | 'font_manager'
+  | 'contact'
+  | 'about'
+  | `custom_mod_${string}`;
 
 export interface StudentDailyDiaryItem {
   id: string;
@@ -853,7 +1481,24 @@ export interface TeacherAttendanceRecord {
   statusMap: Record<string, TeacherAttendanceStatus>;
   notes?: Record<string, string>;
   timeIn?: Record<string, string>;
+  qrTimestamps?: Record<string, string>;
+  qrTokensUsed?: Record<string, string>;
   updatedAt?: string;
+}
+
+export type TeacherAttendanceMethod = 'qr_scan' | 'manual_override' | 'bulk_present';
+
+export interface TeacherAttendanceAuditEntry {
+  id: string;
+  date: string;
+  timestamp: string;
+  staffId: string;
+  staffName: string;
+  previousStatus?: TeacherAttendanceStatus | string;
+  newStatus: TeacherAttendanceStatus | string;
+  method: TeacherAttendanceMethod;
+  note?: string;
+  qrTokenUsed?: string;
 }
 
 // PART 1: HIRS CV Data Structure (Reference Image 029)
@@ -1128,5 +1773,63 @@ export interface StudentMonthlyAttendanceStats {
   schoolTimingDuringMonth: string;
   totalSchoolTimingsStartSession: string;
 }
+
+// MODULE 07: Automatic PTC Fund Allocation System
+export interface PtcGrantRatesConfig {
+  consumablePerClass: number; // Default: Rs. 13,000 per class
+  prettyRepairPerClass: number; // Default: Rs. 16,000 per class
+  capitationPerStudent: number; // Default: Rs. 300 per active student
+  updatedAt?: string;
+}
+
+export interface PtcGrantAllocationLineItem {
+  key: 'consumable' | 'pretty_repair' | 'capitation';
+  grantCategory: string;
+  fundType: PtcFundType;
+  quantity: number;
+  quantityUnit: 'Classes' | 'Students';
+  rate: number;
+  calculationLabel: string;
+  totalAmount: number;
+  status: 'Allocated' | 'Pending Allocation' | 'Insufficient Balance';
+}
+
+export interface PtcGrantCalculationSummary {
+  financialPeriod: string;
+  eligibleClassesCount: number;
+  activeStudentsCount: number;
+  rates: PtcGrantRatesConfig;
+  consumableGrantTotal: number;
+  prettyRepairGrantTotal: number;
+  capitationGrantTotal: number;
+  totalAllocatedGrants: number;
+  availablePtcFund: number;
+  remainingPtcFundBalance: number;
+  isInsufficientBalance: boolean;
+  shortfallAmount: number;
+  isAlreadyAllocatedForPeriod: boolean;
+  existingAllocationId?: string;
+  lineItems: PtcGrantAllocationLineItem[];
+}
+
+export interface PtcGrantAllocationRecord {
+  id: string;
+  financialPeriod: string;
+  allocatedDate: string;
+  eligibleClassesCount: number;
+  activeStudentsCount: number;
+  ratesSnapshot: PtcGrantRatesConfig;
+  consumableGrantAmount: number;
+  prettyRepairGrantAmount: number;
+  capitationGrantAmount: number;
+  totalAllocatedGrants: number;
+  availableFundBefore: number;
+  remainingBalanceAfter: number;
+  status: 'Approved' | 'Reversed';
+  transactionIds: string[];
+  remarks?: string;
+  createdAt: string;
+}
+
 
 

@@ -141,7 +141,7 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
           <td>${d.bookCategory || 'New'}</td>
           <td>${d.demandedQty}</td>
           <td>${d.receivedQty}</td>
-          <td>${Math.max(0, d.demandedQty - d.receivedQty)}</td>
+          <td>${Math.max(0, (d.demandedQty ?? 0) - (d.receivedQty ?? 0))}</td>
         </tr>
       `
       )
@@ -168,33 +168,36 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
     );
   };
 
-  const totalDemanded = demands.reduce((acc, d) => acc + d.demandedQty, 0);
-  const totalReceived = demands.reduce((acc, d) => acc + d.receivedQty, 0);
-  const totalOldStock = oldBooks.reduce((acc, o) => acc + o.availableQty, 0);
+  const totalDemanded = demands.reduce((acc, d) => acc + (d.demandedQty ?? 0), 0);
+  const totalReceived = demands.reduce((acc, d) => acc + (d.receivedQty ?? 0), 0);
+  const totalOldStock = oldBooks.reduce((acc, o) => acc + (o.availableQty ?? 0), 0);
 
   return (
     <div className="p-3.5 space-y-4 pb-8 animate-fade-in">
       {/* Header */}
-      <div className="bg-slate-900 text-white rounded-3xl p-4 shadow-lg flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+      <div className="bg-slate-900 text-white rounded-3xl p-4 shadow-lg gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"
+            className="gps-btn-icon bg-white/10 hover:bg-white/20 text-white border-white/15"
+            aria-label="Back"
+            title="Back"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={16} />
           </button>
-          <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
+          <div className="min-w-0">
+            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 block truncate">
               KP Free Textbooks Supply • EMIS 16454
             </span>
-            <h2 className="text-lg font-black tracking-tight">Book Demand &amp; Received</h2>
+            <h2 className="text-lg font-black tracking-tight truncate">Book Demand &amp; Received</h2>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="gps-btn-toolbar">
           <button
             onClick={handlePrintChallan}
-            className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+            className="gps-btn-icon bg-white/10 hover:bg-white/20 text-white border-white/15"
+            aria-label="Print Official Supply Challan"
             title="Print Official Supply Challan"
           >
             <Printer size={16} />
@@ -209,9 +212,9 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
               setReceivedQty('40');
               setShowModal(true);
             }}
-            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 shadow-md"
+            className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-md"
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>Add Entry</span>
           </button>
         </div>
@@ -234,35 +237,35 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-200 p-1 rounded-2xl">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-200 p-1.5 rounded-2xl">
         <button
           onClick={() => setActiveTab('received_sheet')}
-          className={`py-2 rounded-xl text-[11px] font-black ${
-            activeTab === 'received_sheet' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-700'
+          className={`gps-btn gps-btn-sm gps-btn-full border-transparent ${
+            activeTab === 'received_sheet' ? 'bg-emerald-700 text-white shadow-xs' : 'bg-transparent text-slate-700 hover:bg-white/60'
           }`}
         >
           Received Table (سالانہ کتب ریکارڈ)
         </button>
         <button
           onClick={() => setActiveTab('demand_received')}
-          className={`py-2 rounded-xl text-[11px] font-black ${
-            activeTab === 'demand_received' ? 'bg-slate-900 text-white' : 'text-slate-700'
+          className={`gps-btn gps-btn-sm gps-btn-full border-transparent ${
+            activeTab === 'demand_received' ? 'bg-slate-900 text-white' : 'bg-transparent text-slate-700 hover:bg-white/60'
           }`}
         >
           Demand &amp; Received List
         </button>
         <button
           onClick={() => setActiveTab('old_books')}
-          className={`py-2 rounded-xl text-[11px] font-black ${
-            activeTab === 'old_books' ? 'bg-slate-900 text-white' : 'text-slate-700'
+          className={`gps-btn gps-btn-sm gps-btn-full border-transparent ${
+            activeTab === 'old_books' ? 'bg-slate-900 text-white' : 'bg-transparent text-slate-700 hover:bg-white/60'
           }`}
         >
           Old Books ({oldBooks.length})
         </button>
         <button
           onClick={() => setActiveTab('kp_subjects')}
-          className={`py-2 rounded-xl text-[11px] font-black ${
-            activeTab === 'kp_subjects' ? 'bg-slate-900 text-white' : 'text-slate-700'
+          className={`gps-btn gps-btn-sm gps-btn-full border-transparent ${
+            activeTab === 'kp_subjects' ? 'bg-slate-900 text-white' : 'bg-transparent text-slate-700 hover:bg-white/60'
           }`}
         >
           KP Official Subjects
@@ -301,7 +304,7 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="gps-icon-bar">
                     <button
                       onClick={() => {
                         setEditingItem(item);
@@ -315,15 +318,19 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
                         setReceivedQty(String(item.receivedQty));
                         setShowModal(true);
                       }}
-                      className="p-1.5 rounded-lg bg-slate-100 text-slate-700"
+                      className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+                      aria-label="Edit Demand Entry"
+                      title="Edit"
                     >
-                      <Edit3 size={14} />
+                      <Edit3 size={16} />
                     </button>
                     <button
                       onClick={() => handleDeleteDemand(item.id)}
-                      className="p-1.5 rounded-lg bg-rose-50 text-rose-600"
+                      className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+                      aria-label="Delete Demand Entry"
+                      title="Delete"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
@@ -396,9 +403,11 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
                     StorageService.deleteOldBook(ob.id);
                     refresh();
                   }}
-                  className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                  className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+                  aria-label="Delete Old Book Entry"
+                  title="Delete"
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={16} />
                 </button>
               </div>
             </div>
@@ -454,11 +463,11 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
               {editingItem ? 'Edit Book Demand / Received' : 'New / Old Book Demand Entry'}
             </h3>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="gps-btn-row">
               <button
                 type="button"
                 onClick={() => setBookCategory('New')}
-                className={`py-2 rounded-xl text-xs font-black border ${
+                className={`gps-btn gps-btn-sm ${
                   bookCategory === 'New'
                     ? 'bg-emerald-600 text-white border-emerald-600'
                     : 'bg-slate-50 text-slate-600 border-slate-200'
@@ -469,7 +478,7 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
               <button
                 type="button"
                 onClick={() => setBookCategory('Old')}
-                className={`py-2 rounded-xl text-xs font-black border ${
+                className={`gps-btn gps-btn-sm ${
                   bookCategory === 'Old'
                     ? 'bg-amber-600 text-white border-amber-600'
                     : 'bg-slate-50 text-slate-600 border-slate-200'
@@ -538,17 +547,17 @@ export const BooksDemandSubmodule: React.FC<SubmoduleProps> = ({ onBack }) => {
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="gps-btn-row pt-2">
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-black"
+                className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black"
+                className="gps-btn bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600"
               >
                 Save Permanently
               </button>

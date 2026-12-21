@@ -24,6 +24,7 @@ import {
 import { ActiveScreen } from '../../types';
 import { StorageService } from '../../services/storage';
 import { OFFICIAL_SIX_CLASSES, getClassMetaByIdOrName } from '../../utils/classColors';
+import { DateFormatter } from '../../utils/dateFormatter';
 
 interface GlobalSearchModuleProps {
   onNavigate: (screen: ActiveScreen) => void;
@@ -84,7 +85,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           subtitle: `Official KP Grade Level ${cls.gradeLevel} • Badge #${cls.badgeNumber}`,
           badge: 'Class',
           color: cls.hex,
-          targetScreen: 'classes',
+          targetScreen: 'class_module_main',
           searchKeywords: `${cls.name} ${cls.displayName} ${cls.urduName} ${cls.shortCode} class kachi awal doem soem chaharom panjom`,
         });
       });
@@ -102,7 +103,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           subtitle: `Adm: ${st.admissionNo || '—'} • Roll #${st.rollNo || '1'} • ${cls.displayName} • Cat: ${st.admissionCategory || 'F'} • B-Form: ${st.bFormNo || ''}`,
           badge: cls.shortCode || 'Student',
           color: cls.hex,
-          targetScreen: 'admission',
+          targetScreen: 'admission_students_record',
           searchKeywords: `${st.name} ${st.fatherName} ${st.admissionNo} ${st.rollNo} ${st.bFormNo} ${st.mobileNo} ${cls.displayName}`,
         });
       });
@@ -117,7 +118,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Daily Diary',
           categoryUr: 'ڈائری',
           title: `[Daily Diary] ${cls.displayName} — ${dd.subject}`,
-          subtitle: `Date: ${dd.date} • Classwork: ${dd.classworkActivity.slice(0, 50)}... • HW: ${dd.homeworkTask.slice(0, 40)}...`,
+          subtitle: `Date: ${DateFormatter.format(dd.date)} • Classwork: ${dd.classworkActivity.slice(0, 50)}... • HW: ${dd.homeworkTask.slice(0, 40)}...`,
           badge: dd.urgentNotice ? 'Urgent HW' : 'Diary',
           color: '#8B5CF6',
           targetScreen: 'other_daily_diary',
@@ -170,7 +171,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'PTC Fund',
           categoryUr: 'پی ٹی سی فنڈ',
           title: `[PTC Fund] ${f.title || f.productName || 'PTC Transaction'}`,
-          subtitle: `Voucher #${f.voucherNo || f.receiptNo || '-'} • PKR ${amt} • Date: ${f.date || ''} • Grant: ${f.fundType || f.category || ''}`,
+          subtitle: `Voucher #${f.voucherNo || f.receiptNo || '-'} • PKR ${amt} • Date: ${DateFormatter.format(f.date, '')} • Grant: ${f.fundType || f.category || ''}`,
           badge: f.type === 'Grant_Received' || f.type === 'Received' ? 'Grant In' : 'Expense',
           color: f.type === 'Grant_Received' || f.type === 'Received' ? '#16A34A' : '#DC2626',
           targetScreen: 'ptc_fund',
@@ -203,10 +204,10 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           categoryUr: 'ڈیمانڈ کتب',
           title: `[Book Demand] ${bd.className} — ${bd.subject}`,
           subtitle: `Demanded: ${bd.demandedQty ?? bd.demanded ?? 0} • Received: ${bd.receivedQty ?? bd.received ?? 0} • Type: ${bd.bookType || 'New'} Stock`,
-          badge: 'Book Demand',
+          badge: 'Books & Guides · Book Demand',
           color: '#EA580C',
           targetScreen: 'other_books_demand',
-          searchKeywords: `${bd.subject} ${bd.className} book demand received stock kachi textbook`,
+          searchKeywords: `${bd.subject} ${bd.className} ${bd.challanNo || ''} ${bd.remarks || ''} book demand received stock kachi textbook books guides`,
         });
       });
     } catch {}
@@ -219,7 +220,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Office Data',
           categoryUr: 'آرڈر بک',
           title: `[Office Order] ${od.title}`,
-          subtitle: `Ref #${od.referenceNo || od.refNo || '-'} • Date: ${od.date} • Issued by: ${od.issuingAuthority || 'Head Teacher'}`,
+          subtitle: `Ref #${od.referenceNo || od.refNo || '-'} • Date: ${DateFormatter.format(od.date)} • Issued by: ${od.issuingAuthority || 'Head Teacher'}`,
           badge: od.category || 'Order',
           color: '#4F46E5',
           targetScreen: 'other_office_data',
@@ -236,7 +237,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Notifications',
           categoryUr: 'اعلانات',
           title: `[Notice] ${notif.title}`,
-          subtitle: `Date: ${notif.date} • Category: ${notif.category} • ${notif.message.slice(0, 60)}...`,
+          subtitle: `Date: ${DateFormatter.format(notif.date)} • Category: ${notif.category} • ${notif.message.slice(0, 60)}...`,
           badge: notif.category,
           color: '#EC4899',
           targetScreen: notif.targetScreen || 'notifications',
@@ -254,10 +255,10 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           categoryUr: 'درسی کتب',
           title: bk.title,
           subtitle: `${bk.className || ''} • Subject: ${bk.subject} • ${bk.pages || 96} pages • KP Textbook Board`,
-          badge: (bk.type || 'Book').toUpperCase(),
-          color: '#DC2626',
+          badge: bk.type === 'guide' ? 'Books & Guides · Guide' : 'Books & Guides · Book',
+          color: bk.type === 'guide' ? '#0284C7' : '#DC2626',
           targetScreen: bk.type === 'guide' ? 'guides' : 'books',
-          searchKeywords: `${bk.title} ${bk.subject} ${bk.className} ${bk.author || ''} textbook guide book`,
+          searchKeywords: `${bk.title} ${bk.subject} ${bk.className} ${bk.author || ''} ${bk.pdfFileName || ''} textbook guide book`,
         });
       });
     } catch {}
@@ -271,12 +272,12 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           id: `res-${r.id}`,
           category: 'Results',
           categoryUr: 'امتحان و نتائج',
-          title: `[Result] ${r.studentName} — ${r.examTerm || '1st Semester'}`,
+          title: `[Report Card] ${r.studentName} — ${r.examTerm || '1st Semester'}`,
           subtitle: `Roll #${r.rollNo} • Obtained: ${obt}/${tot} • Grade: ${r.grade || 'A'} • Position: ${r.positionInClass || '-'}`,
           badge: `Grade ${r.grade || 'A'}`,
           color: '#D97706',
           targetScreen: 'other_results',
-          searchKeywords: `${r.studentName} ${r.fatherName} ${r.rollNo} ${r.examTerm} result mark sheet exam`,
+          searchKeywords: `${r.studentName} ${r.fatherName} ${r.rollNo} ${r.examTerm} report card result mark sheet exam`,
         });
       });
 
@@ -286,7 +287,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Results',
           categoryUr: 'امتحان و نتائج',
           title: `[Exam Paper] ${ep.className} — ${ep.subject} (${ep.semester})`,
-          subtitle: `Date: ${ep.examDate} • Total Marks: ${ep.totalMarks} • ${ep.questions?.length || 0} questions`,
+          subtitle: `Date: ${DateFormatter.format(ep.examDate)} • Total Marks: ${ep.totalMarks} • ${ep.questions?.length || 0} questions`,
           badge: 'Exam Paper',
           color: '#0D9488',
           targetScreen: ep.semester.includes('2nd') ? 'other_exam_2' : 'other_exam_1',
@@ -303,7 +304,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Certificates',
           categoryUr: 'سرٹیفکیٹ',
           title: `[SLC] ${c.studentName} (${c.certificateType} SLC)`,
-          subtitle: `Adm #${c.admissionNo} • Status: ${c.classStatus} • Issue Date: ${c.issueDate}`,
+          subtitle: `Adm #${c.admissionNo} • Status: ${c.classStatus} • Issue Date: ${DateFormatter.format(c.issueDate)}`,
           badge: 'SLC',
           color: '#7C3AED',
           targetScreen: 'other_certificate',
@@ -317,7 +318,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Certificates',
           categoryUr: 'سرٹیفکیٹ',
           title: `[Struck Off] ${so.studentName} S/O ${so.fatherName}`,
-          subtitle: `Adm #${so.admissionNo} • Date: ${so.struckOffDate} • Reason: ${so.remarks}`,
+          subtitle: `Adm #${so.admissionNo} • Date: ${DateFormatter.format(so.struckOffDate)} • Reason: ${so.remarks}`,
           badge: 'Struck Off',
           color: '#E11D48',
           targetScreen: 'other_struck_off',
@@ -334,11 +335,11 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           id: `att-${att.id}`,
           category: 'Attendance',
           categoryUr: 'حاضری',
-          title: `[Attendance] Daily Class Register — ${att.date}`,
+          title: `[Attendance] Daily Class Register — ${DateFormatter.format(att.date)}`,
           subtitle: `Class ID: ${att.classId} • ${studentCount} students marked present/absent`,
           badge: 'Attendance',
           color: '#059669',
-          targetScreen: 'other_attendance',
+          targetScreen: 'student_attendance',
           searchKeywords: `attendance hazri register ${att.date} ${att.classId}`,
         });
       });
@@ -349,11 +350,11 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           id: `tatt-${tatt.id}`,
           category: 'Teacher Attendance',
           categoryUr: 'اساتذہ حاضری',
-          title: `[Teacher Attendance] ${tatt.dayName}, ${tatt.date}`,
+          title: `[Teacher Attendance] ${tatt.dayName}, ${DateFormatter.format(tatt.date)}`,
           subtitle: `EMIS 16454 GPS Chambai • Synced: ${tatt.isSynced ? 'Yes' : 'Pending'} • 7 Staff Members`,
           badge: 'Teacher Attendance',
           color: '#065F46',
-          targetScreen: 'other_attendance',
+          targetScreen: 'teacher_attendance',
           searchKeywords: `teacher attendance staff hazri ${tatt.date} ${tatt.dayName} emis 16454 chambai`,
         });
       });
@@ -368,7 +369,7 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           subtitle: `CNIC: ${tch.cnic} • BPS-${tch.bps || 14} • GPS Chambai Kohat • EMIS 16454`,
           badge: tch.designation,
           color: '#166534',
-          targetScreen: 'other_attendance',
+          targetScreen: 'teacher_attendance',
           searchKeywords: `${tch.name} ${tch.urduName || ''} ${tch.designation} ${tch.cnic} ${tch.personalNo} teacher staff`,
         });
       });
@@ -396,10 +397,10 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           category: 'Media',
           categoryUr: 'میڈیا',
           title: `[Photo] ${g.title}`,
-          subtitle: `${g.category} • Date: ${g.date} • ${g.description?.slice(0, 50) || ''}`,
+          subtitle: `${g.category} • Date: ${DateFormatter.format(g.date)} • ${g.description?.slice(0, 50) || ''}`,
           badge: 'Gallery',
           color: '#EA580C',
-          targetScreen: 'gallery',
+          targetScreen: 'gallery_images',
           searchKeywords: `${g.title} ${g.urduTitle || ''} ${g.category} ${g.description} photo gallery`,
         });
       });
@@ -528,23 +529,26 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-600"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-600 inline-flex items-center justify-center transition-colors"
               title="Clear search"
+              aria-label="Clear search"
             >
-              <X size={14} />
+              <X size={15} />
             </button>
           )}
         </div>
 
         {/* Quick Suggestion Tags */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <span className="text-[10px] font-bold text-sky-200 shrink-0">Quick:</span>
           {quickSearchTags.map((tag) => (
             <button
               key={tag}
+              type="button"
               onClick={() => setQuery(tag)}
-              className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap transition-colors"
+              className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition-colors"
             >
               {tag}
             </button>
@@ -552,16 +556,17 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
         </div>
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      {/* Category Filter Buttons */}
+      <div className="gps-btn-grid-compact">
         {CATEGORY_FILTERS.map((cat) => (
           <button
             key={cat.id}
+            type="button"
             onClick={() => setCategoryFilter(cat.id)}
-            className={`px-3 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap transition-all shrink-0 ${
+            className={`gps-btn gps-btn-sm ${
               categoryFilter === cat.id
                 ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
           >
             {lang === 'ur' ? cat.labelUr : cat.labelEn}
@@ -592,11 +597,12 @@ export const GlobalSearchModule: React.FC<GlobalSearchModuleProps> = ({
               Try searching by student name, roll number, subject, or choose "All App Data" filter above.
             </p>
             <button
+              type="button"
               onClick={() => {
                 setQuery('');
                 setCategoryFilter('ALL');
               }}
-              className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold text-xs"
+              className="gps-btn bg-sky-600 hover:bg-sky-500 text-white mx-auto"
             >
               Reset Search & View All
             </button>

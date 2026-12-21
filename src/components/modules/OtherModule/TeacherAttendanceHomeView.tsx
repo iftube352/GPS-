@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Menu,
   ChevronRight,
@@ -13,6 +13,7 @@ import {
   Building2,
   X,
   GraduationCap,
+  QrCode,
 } from 'lucide-react';
 import { TeacherAttendanceRecord, TeacherAttendanceStatus } from '../../../types';
 import { StorageService } from '../../../services/storage';
@@ -22,12 +23,14 @@ import {
   buildOfficialPrintHtml,
   executeIframePrint,
 } from '../../../services/printAndFileService';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface TeacherAttendanceHomeViewProps {
   onOpenDrawer: () => void;
   onNavigateToStaff: () => void;
   onNavigateToMark: (date: string) => void;
   onOpenReports: () => void;
+  onOpenQrScanner?: () => void;
   onSwitchToStudentAttendance: () => void;
   lang: 'en' | 'ur';
 }
@@ -37,18 +40,29 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
   onNavigateToStaff,
   onNavigateToMark,
   onOpenReports,
+  onOpenQrScanner,
   onSwitchToStudentAttendance,
   lang,
 }) => {
   const [showSchoolProfile, setShowSchoolProfile] = useState(false);
   const [syncToast, setSyncToast] = useState(false);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('gps-teacher-attendance-updated', bump);
+    window.addEventListener('gps-staff-updated', bump);
+    return () => {
+      window.removeEventListener('gps-teacher-attendance-updated', bump);
+      window.removeEventListener('gps-staff-updated', bump);
+    };
+  }, []);
 
   const staffList = StorageService.getOfficialTeachers();
   const allRecords = StorageService.getTeacherAttendance();
 
-  // Get Today's record (Nov 3, 2026 or latest record)
-  const todayDateStr = allRecords[0]?.date || '2026-11-03';
+  const todayDateStr = DateFormatter.todayIso();
   const todayRecord = StorageService.getTeacherAttendanceByDate(todayDateStr);
 
   const totalStaffCount = staffList.length;
@@ -62,16 +76,9 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
 
   const presentPercent = Math.round((presentCount / Math.max(1, totalStaffCount)) * 100);
 
-  // Format header date (Image 008: "Tuesday, 3 November 2026")
-  const dateObj = new Date(todayDateStr);
-  const headerDateString = isNaN(dateObj.getTime())
-    ? 'Tuesday, 3 November 2026'
-    : dateObj.toLocaleDateString('en-US', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
+  const nowLocal = new Date();
+  const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const headerDateString = `${weekdayNames[nowLocal.getDay()]}, ${DateFormatter.format(todayDateStr)}`;
 
   const buildTodayHtml = () => {
     const rows = staffList
@@ -168,49 +175,60 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
   };
 
   return (
-    <div className="min-h-full bg-[#f4f7f5] text-slate-900 p-4 space-y-4 animate-fade-in pb-16">
+    <div className="min-h-full bg-transparent text-slate-900 dark:text-slate-100 p-4 space-y-4 animate-fade-in pb-16">
       {/* Top Bar (Image 008) */}
-      <div className="flex items-center justify-between gap-2 pt-1">
+      <div className="gps-module-header pt-1">
         <button
           onClick={onOpenDrawer}
-          className="w-10 h-10 rounded-full bg-white hover:bg-slate-100 flex items-center justify-center shadow-xs border border-slate-200 transition-all text-slate-800"
+          className="gps-btn-icon bg-white hover:bg-slate-100 border-slate-200 text-slate-800 shadow-xs"
           aria-label="Open menu"
         >
-          <Menu size={22} />
+          <Menu size={18} />
         </button>
 
-        {/* Action Buttons: Print, PDF, Reports, Student Mode */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+        {/* Action Buttons: QR Scan, Print, PDF, Reports, Student Mode */}
+        <div className="gps-btn-toolbar">
+          {onOpenQrScanner && (
+            <button
+              onClick={onOpenQrScanner}
+              className="gps-btn gps-btn-sm bg-[#05583a] border-[#05583a] text-white hover:bg-emerald-800 shadow-xs"
+              title="Scan Teacher ID Card QR"
+            >
+              <QrCode size={15} />
+              <span>Scan QR</span>
+            </button>
+          )}
+
           <button
             onClick={handlePrintToday}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-black text-slate-700 hover:bg-slate-100 shadow-xs"
+            className="gps-btn gps-btn-sm bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
             title="Print Today Attendance Sheet"
           >
             <Printer size={15} className="text-emerald-700" />
-            <span className="hidden sm:inline">Print</span>
+            <span>Print</span>
           </button>
 
           <button
             onClick={handleSaveTodayPdf}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-black text-slate-700 hover:bg-slate-100 shadow-xs"
+            className="gps-btn gps-btn-sm bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
             title="Save PDF / Document"
           >
             <Download size={15} className="text-blue-600" />
-            <span className="hidden sm:inline">Save PDF</span>
+            <span>Save PDF</span>
           </button>
 
           <button
             onClick={onOpenReports}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-black text-slate-700 hover:bg-slate-100 shadow-xs"
+            className="gps-btn gps-btn-sm bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
             title="Reports, Print & PDF"
           >
-            <Eye size={14} className="text-purple-600" />
-            <span className="hidden sm:inline">Reports</span>
+            <Eye size={15} className="text-purple-600" />
+            <span>Reports</span>
           </button>
 
           <button
             onClick={onSwitchToStudentAttendance}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-100 border border-emerald-200 text-xs font-black text-emerald-900 hover:bg-emerald-200 shadow-xs"
+            className="gps-btn gps-btn-sm bg-emerald-100 border-emerald-200 text-emerald-900 hover:bg-emerald-200 shadow-xs"
             title="Switch to Student Daily Attendance"
           >
             <GraduationCap size={15} />
@@ -374,14 +392,18 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
         {/* History Cards */}
         <div className="space-y-2.5">
           {allRecords.map((rec) => {
-            const d = new Date(rec.date);
+            const iso = DateFormatter.toIsoDate(rec.date);
+            const [ry, rm, rd] = iso ? iso.split('-').map(Number) : [0, 0, 0];
+            const d = ry && rm && rd ? new Date(ry, rm - 1, rd) : new Date(rec.date);
             const dayOfWeek = isNaN(d.getTime())
               ? rec.dayName || 'Day'
-              : d.toLocaleDateString('en-US', { weekday: 'long' });
-            const monthShort = isNaN(d.getTime())
-              ? 'NOV'
-              : d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
-            const dayNumber = isNaN(d.getTime()) ? '1' : String(d.getDate());
+              : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+            const formattedRec = DateFormatter.format(rec.date);
+            const monthShort =
+              rm >= 1 && rm <= 12
+                ? DateFormatter.MONTH_ABBREVIATIONS[rm - 1].toUpperCase()
+                : 'NOV';
+            const dayNumber = rd ? String(rd).padStart(2, '0') : '01';
 
             // Calculate status breakdown for this date
             let p = 0;
@@ -399,11 +421,12 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
               else if (st === 'Late') lt++;
             });
 
-            const pWidth = (p / 7) * 100;
-            const odWidth = (od / 7) * 100;
-            const aWidth = (a / 7) * 100;
-            const lWidth = (l / 7) * 100;
-            const ltWidth = (lt / 7) * 100;
+            const denom = Math.max(1, totalStaffCount);
+            const pWidth = (p / denom) * 100;
+            const odWidth = (od / denom) * 100;
+            const aWidth = (a / denom) * 100;
+            const lWidth = (l / denom) * 100;
+            const ltWidth = (lt / denom) * 100;
 
             return (
               <div
@@ -425,7 +448,7 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <h4 className="text-sm font-black text-slate-900 truncate">
-                      {dayOfWeek}
+                      {dayOfWeek} · {formattedRec}
                     </h4>
                     <span className="text-xs font-bold text-slate-500">
                       {p} of {totalStaffCount} present
@@ -515,9 +538,10 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
               </div>
               <button
                 onClick={() => setShowSchoolProfile(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-slate-200"
+                className="gps-btn-icon bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200"
+                aria-label="Close"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
@@ -558,10 +582,10 @@ export const TeacherAttendanceHomeView: React.FC<TeacherAttendanceHomeViewProps>
               </div>
             </div>
 
-            <div className="pt-1 flex items-center justify-end">
+            <div className="pt-1">
               <button
                 onClick={() => setShowSchoolProfile(false)}
-                className="w-full py-2.5 rounded-2xl bg-emerald-700 text-white text-xs font-black shadow-xs hover:bg-emerald-800"
+                className="gps-btn gps-btn-full bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 shadow-xs"
               >
                 Done
               </button>

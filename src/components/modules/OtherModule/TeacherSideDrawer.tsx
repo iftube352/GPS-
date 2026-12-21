@@ -78,13 +78,13 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
                 onNavigate('home');
                 onClose();
               }}
-              className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-black transition-all ${
+              className={`gps-btn gps-btn-full justify-start border-transparent ${
                 activeItem === 'home'
                   ? 'bg-[#dcfce7] text-slate-900 shadow-xs'
-                  : 'text-slate-700 hover:bg-slate-200/60'
+                  : 'bg-transparent text-slate-700 hover:bg-slate-200/60'
               }`}
             >
-              <Home size={19} className="text-slate-900" />
+              <Home size={16} className="text-slate-900" />
               <span>{lang === 'ur' ? 'مرکزی صفحہ (ہوم)' : 'Home'}</span>
             </button>
 
@@ -94,13 +94,13 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
                 onNavigate('staff');
                 onClose();
               }}
-              className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-black transition-all ${
+              className={`gps-btn gps-btn-full justify-start border-transparent ${
                 activeItem === 'staff'
                   ? 'bg-[#dcfce7] text-slate-900 shadow-xs'
-                  : 'text-slate-700 hover:bg-slate-200/60'
+                  : 'bg-transparent text-slate-700 hover:bg-slate-200/60'
               }`}
             >
-              <Users size={19} className="text-slate-800" />
+              <Users size={16} className="text-slate-800" />
               <span>{lang === 'ur' ? 'اساتذہ و عملہ' : 'Staff'}</span>
             </button>
 
@@ -110,13 +110,13 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
                 onNavigate('reports');
                 onClose();
               }}
-              className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-black transition-all ${
+              className={`gps-btn gps-btn-full justify-start border-transparent ${
                 activeItem === 'reports'
                   ? 'bg-[#dcfce7] text-slate-900 shadow-xs'
-                  : 'text-slate-700 hover:bg-slate-200/60'
+                  : 'bg-transparent text-slate-700 hover:bg-slate-200/60'
               }`}
             >
-              <BarChart2 size={19} className="text-slate-800" />
+              <BarChart2 size={16} className="text-slate-800" />
               <span>{lang === 'ur' ? 'رپورٹس اور رجسٹر' : 'Reports'}</span>
             </button>
 
@@ -129,9 +129,9 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
                 onNavigate('profile');
                 onClose();
               }}
-              className="w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-bold text-slate-700 hover:bg-slate-200/60 transition-all"
+              className="gps-btn gps-btn-full justify-start border-transparent bg-transparent text-slate-700 hover:bg-slate-200/60"
             >
-              <GraduationCap size={19} className="text-slate-800" />
+              <GraduationCap size={16} className="text-slate-800" />
               <span>{lang === 'ur' ? 'سکول پروفائل' : 'School profile'}</span>
             </button>
 
@@ -140,9 +140,9 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
               onClick={() => {
                 onNavigate('sync');
               }}
-              className="w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-bold text-slate-700 hover:bg-slate-200/60 transition-all"
+              className="gps-btn gps-btn-full justify-start border-transparent bg-transparent text-slate-700 hover:bg-slate-200/60"
             >
-              <RefreshCw size={19} className="text-slate-800" />
+              <RefreshCw size={16} className="text-slate-800" />
               <span>{lang === 'ur' ? 'عملہ ہم آہنگ کریں' : 'Sync staff'}</span>
             </button>
 
@@ -152,9 +152,9 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
                 onNavigate('credits');
                 onClose();
               }}
-              className="w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-bold text-slate-700 hover:bg-slate-200/60 transition-all"
+              className="gps-btn gps-btn-full justify-start border-transparent bg-transparent text-slate-700 hover:bg-slate-200/60"
             >
-              <Info size={19} className="text-slate-800" />
+              <Info size={16} className="text-slate-800" />
               <span>{lang === 'ur' ? 'کریڈٹس' : 'Credits'}</span>
             </button>
 
@@ -167,9 +167,9 @@ export const TeacherSideDrawer: React.FC<TeacherSideDrawerProps> = ({
                 onNavigate('signout');
                 onClose();
               }}
-              className="w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-xs font-black text-rose-600 hover:bg-rose-50 transition-all"
+              className="gps-btn gps-btn-full justify-start border-transparent bg-transparent text-rose-600 hover:bg-rose-50"
             >
-              <LogOut size={19} className="text-rose-600" />
+              <LogOut size={16} className="text-rose-600" />
               <span>{lang === 'ur' ? 'باہر نکلیں' : 'Sign out'}</span>
             </button>
           </div>

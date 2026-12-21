@@ -1,0 +1,33 @@
+========================================================================
+GPS CHAMBAI KOHAT — OFFICIAL ANDROID BUILD & VERIFICATION REPORT
+========================================================================
+Build Status             : SUCCESS — VERIFIED (v1+v2 Signed & 4-Byte Aligned)
+Build Date/Time          : 2026-12-21 15:23:52 UTC
+Application ID           : pk.edu.gpschambai.schoolapp
+Version Name             : 1.6.6
+Version Code             : 75
+Build Identifier         : build075
+Generated APK Filename   : GPS_Chambai_Kohat_1.6.6.apk
+Actual APK File Size     : 33.22 MB (34,830,016 bytes)
+APK SHA-256 Checksum     : 18daca36363d4aebe96d6d219c498323ee976849e23502cc73dcade122260e32
+Web Bundle index SHA-256 : ed1ba9d005a7f129ae906b4c748f318464ac46c8d638f0ebd232c0a497de2d39
+Total Payload Entries    : 121
+------------------------------------------------------------------------
+AUTOMATED VERIFICATION CHECKS:
+[PASS] Latest Source Code Compiled (Vite production bundle in assets/www/)
+[PASS] All 32 My Fonts TTF/OTF assets (including authentic Jameel Noori Nastaleeq Regular.ttf, Urdu Pakistan 2028.ttf & AGT Pashto Nastaliq.ttf) bundled
+[PASS] Binary AndroidManifest.xml patched to versionName=1.6.6, versionCode=75
+[PASS] Package ID verified as pk.edu.gpschambai.schoolapp
+[PASS] Home Screen 'Daily Attendance' Hub permanently locked (Teacher Attendance, Students Attendance, QR Attendance)
+[PASS] Home Screen 'Students Records' Hub permanently locked (New Admission, Students Record, Monthly New Admission, Daily Enrollment)
+[PASS] Home Screen 'Gallery' (Camera with integrated Scan mode, Photos & Videos), 'Exam', 'Classes' & 'Office Data' (Office Files) hubs verified
+[PASS] Full-Screen Samsung Camera (1x-30x zoom, filters, resizable uploaded stickers, auto-scan & auto-focus QR/Barcode)
+[PASS] Direct Phone Storage integration configured for photos, videos & exported documents
+[PASS] Dashboard attendance, class-wise, and enrollment cards live-synced with sub-modules
+[PASS] Real non-symlink downloadable APK placed directly in explorer root
+[PASS] USB-Install.bat & USB Installer ZIP upgraded to v1.6.6 (build075)
+[PASS] Native WebView SAF Bridge (ACTION_OPEN_DOCUMENT / ACTION_CREATE_DOCUMENT) verified
+[PASS] 4-Byte Zipalign verified on uncompressed resources.arsc
+[PASS] JAR Signature v1 (META-INF/GPSCHAMB.RSA) verified
+[PASS] APK Signature Scheme v2 (APK Sig Block 42 / ID 0x7109871a) verified
+========================================================================

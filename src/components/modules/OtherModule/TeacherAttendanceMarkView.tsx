@@ -2,29 +2,34 @@ import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Search,
-  CloudCheck,
   Check,
   X,
   Printer,
   Download,
   CheckCircle2,
   Clock,
-  Sparkles,
-  Filter,
+  QrCode,
 } from 'lucide-react';
 import { StaffMember, TeacherAttendanceRecord, TeacherAttendanceStatus } from '../../../types';
 import { StorageService } from '../../../services/storage';
+import {
+  getOfflineStaffAvatarDataUrl,
+  resolveStaffAvatarSrc,
+} from '../../../services/teacherIdCardService';
 import {
   printHtmlDocument,
   saveFileToGpsChambaiFolder,
   buildOfficialPrintHtml,
   executeIframePrint,
 } from '../../../services/printAndFileService';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface TeacherAttendanceMarkViewProps {
   date: string; // YYYY-MM-DD
   onBack: () => void;
+  onOpenQrScanner?: () => void;
   lang: 'en' | 'ur';
+  initialFilter?: TeacherAttendanceStatus | 'ALL';
 }
 
 const STATUS_CONFIG: Record<
@@ -83,7 +88,9 @@ const STATUS_CONFIG: Record<
 export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps> = ({
   date,
   onBack,
+  onOpenQrScanner,
   lang,
+  initialFilter = 'ALL',
 }) => {
   const [record, setRecord] = useState<TeacherAttendanceRecord>(() =>
     StorageService.getTeacherAttendanceByDate(date)
@@ -92,20 +99,35 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
     record.statusMap || {}
   );
   const [notesMap, setNotesMap] = useState<Record<string, string>>(record.notes || {});
-  const [activeFilter, setActiveFilter] = useState<TeacherAttendanceStatus | 'ALL'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<TeacherAttendanceStatus | 'ALL'>(initialFilter);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeStatusPickerStaffId, setActiveStatusPickerStaffId] = useState<string | null>(null);
   const [remarksModalStaff, setRemarksModalStaff] = useState<StaffMember | null>(null);
   const [remarksText, setRemarksText] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const staffList: StaffMember[] = StorageService.getOfficialTeachers();
+  const [staffList, setStaffList] = useState<StaffMember[]>(() =>
+    StorageService.getOfficialTeachers()
+  );
 
   useEffect(() => {
-    const rec = StorageService.getTeacherAttendanceByDate(date);
-    setRecord(rec);
-    setStatusMap(rec.statusMap || {});
-    setNotesMap(rec.notes || {});
+    setActiveFilter(initialFilter);
+  }, [initialFilter]);
+
+  useEffect(() => {
+    const syncState = () => {
+      const rec = StorageService.getTeacherAttendanceByDate(date);
+      setRecord(rec);
+      setStatusMap(rec.statusMap || {});
+      setNotesMap(rec.notes || {});
+      setStaffList(StorageService.getOfficialTeachers());
+    };
+    syncState();
+    window.addEventListener('gps-teacher-attendance-updated', syncState);
+    window.addEventListener('gps-staff-updated', syncState);
+    return () => {
+      window.removeEventListener('gps-teacher-attendance-updated', syncState);
+      window.removeEventListener('gps-staff-updated', syncState);
+    };
   }, [date]);
 
   // Save changes to storage whenever statusMap or notesMap updates
@@ -125,9 +147,18 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
   };
 
   const handleUpdateStatus = (staffId: string, status: TeacherAttendanceStatus) => {
+    const previousStatus = statusMap[staffId] || 'Present';
+    const staffMember = staffList.find((s) => s.id === staffId);
     const nextMap = { ...statusMap, [staffId]: status };
     setStatusMap(nextMap);
-    saveCurrentRecord(nextMap, notesMap);
+    StorageService.recordTeacherManualOverride(
+      date,
+      staffId,
+      staffMember?.name || staffId,
+      previousStatus,
+      status,
+      'manual_override'
+    );
     setActiveStatusPickerStaffId(null);
   };
 
@@ -135,6 +166,17 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
     const nextMap: Record<string, TeacherAttendanceStatus> = {};
     staffList.forEach((s) => {
       nextMap[s.id] = 'Present';
+      if ((statusMap[s.id] || 'Present') !== 'Present') {
+        StorageService.appendTeacherAttendanceAudit({
+          date,
+          staffId: s.id,
+          staffName: s.name,
+          previousStatus: statusMap[s.id] || 'Present',
+          newStatus: 'Present',
+          method: 'bulk_present',
+          note: 'Marked Present via All Present action',
+        });
+      }
     });
     setStatusMap(nextMap);
     saveCurrentRecord(nextMap, notesMap);
@@ -184,24 +226,19 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
     );
   });
 
-  // Format header title (e.g. "Tue, 3 Nov")
-  const dateObj = new Date(date);
-  const shortDateString = isNaN(dateObj.getTime())
-    ? date
-    : dateObj.toLocaleDateString('en-US', {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-      });
-
-  const fullDateString = isNaN(dateObj.getTime())
-    ? date
-    : dateObj.toLocaleDateString('en-US', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
+  // Format header title as Weekday, dd-MMM-yyyy without timezone shift
+  const isoDate = DateFormatter.toIsoDate(date);
+  const [dy, dm, dd] = isoDate ? isoDate.split('-').map(Number) : [0, 0, 0];
+  const localObj = dy && dm && dd ? new Date(dy, dm - 1, dd) : new Date(date);
+  const formattedDmy = DateFormatter.format(date);
+  const shortDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const longDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const shortDateString = isNaN(localObj.getTime())
+    ? formattedDmy
+    : `${shortDays[localObj.getDay()]}, ${formattedDmy}`;
+  const fullDateString = isNaN(localObj.getTime())
+    ? formattedDmy
+    : `${longDays[localObj.getDay()]}, ${formattedDmy}`;
 
   // Print roll call
   const handlePrintTodayRollCall = () => {
@@ -327,42 +364,54 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
   };
 
   return (
-    <div className="min-h-full bg-[#f4f7f5] text-slate-900 p-4 space-y-4 animate-fade-in pb-16">
+    <div className="min-h-full bg-transparent text-slate-900 dark:text-slate-100 p-4 space-y-4 animate-fade-in pb-16">
       {/* Top Header Bar (Image 010) */}
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
+      <div className="gps-module-header pt-1">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="w-9 h-9 rounded-full bg-white hover:bg-slate-100 flex items-center justify-center shadow-xs border border-slate-200 transition-all"
+            className="gps-btn-icon bg-white hover:bg-slate-100 border-slate-200 text-slate-800 shadow-xs"
             aria-label="Back"
           >
-            <ArrowLeft size={19} className="text-slate-800" />
+            <ArrowLeft size={16} />
           </button>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight truncate">
             {shortDateString}
           </h1>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="gps-btn-toolbar">
+          {onOpenQrScanner && (
+            <button
+              onClick={onOpenQrScanner}
+              className="gps-btn gps-btn-sm bg-[#05583a] hover:bg-emerald-800 text-white border-[#05583a] shadow-xs"
+              title="Scan Teacher ID Card QR"
+            >
+              <QrCode size={14} />
+              <span>Scan QR</span>
+            </button>
+          )}
           <button
             onClick={handleMarkAllPresent}
-            className="px-2.5 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-black flex items-center gap-1 shadow-xs"
+            className="gps-btn gps-btn-sm bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-200 shadow-xs"
             title="Mark All Present"
           >
             <Check size={14} />
-            <span className="hidden sm:inline">All Present</span>
+            <span>All Present</span>
           </button>
           <button
             onClick={handlePrintTodayRollCall}
-            className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
+            className="gps-btn-icon bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
             title="Print Attendance Sheet"
+            aria-label="Print Attendance Sheet"
           >
             <Printer size={16} />
           </button>
           <button
             onClick={handleSavePdf}
-            className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
+            className="gps-btn-icon bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs"
             title="Download PDF/HTML"
+            aria-label="Download PDF/HTML"
           >
             <Download size={16} />
           </button>
@@ -476,18 +525,25 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
               {/* Left Info: Avatar + Details */}
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src={staff.photoUrl}
+                  src={resolveStaffAvatarSrc(staff)}
                   alt={staff.name}
                   className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500/20 shrink-0"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src =
-                      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200';
+                    (e.target as HTMLImageElement).src = getOfflineStaffAvatarDataUrl(staff.name);
                   }}
                 />
                 <div className="min-w-0">
-                  <h4 className="text-sm font-black text-slate-900 truncate">
-                    {staff.name}
-                  </h4>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h4 className="text-sm font-black text-slate-900 truncate">
+                      {staff.name}
+                    </h4>
+                    {record.qrTimestamps?.[staff.id] && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-black">
+                        <QrCode size={10} />
+                        {record.qrTimestamps[staff.id]}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] font-bold text-slate-600 uppercase tracking-tight truncate">
                     {staff.designation}
                   </p>
@@ -510,7 +566,7 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
                       prev === staff.id ? null : staff.id
                     )
                   }
-                  className={`${cfg.bg} ${cfg.text} ${cfg.border} border px-3.5 py-1.5 rounded-full text-xs font-black shadow-xs hover:brightness-95 transition-all flex items-center gap-1`}
+                  className={`gps-btn gps-btn-sm ${cfg.bg} ${cfg.text} ${cfg.border} shadow-xs hover:brightness-95`}
                 >
                   <span>{cfg.label}</span>
                 </button>
@@ -518,10 +574,11 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
                 {/* Edit remarks button */}
                 <button
                   onClick={() => handleOpenRemarks(staff)}
-                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+                  className="gps-btn-icon bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 border-slate-200"
                   title="Add remarks / duty details"
+                  aria-label="Add remarks"
                 >
-                  <Clock size={15} />
+                  <Clock size={16} />
                 </button>
               </div>
 
@@ -558,15 +615,16 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
       {remarksModalStaff && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
           <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <h3 className="text-sm font-black text-slate-900">
                 Duty / Leave Remarks: {remarksModalStaff.name}
               </h3>
               <button
                 onClick={() => setRemarksModalStaff(null)}
-                className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200"
+                className="gps-btn-icon bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200"
+                aria-label="Close"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
@@ -582,16 +640,16 @@ export const TeacherAttendanceMarkView: React.FC<TeacherAttendanceMarkViewProps>
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="gps-btn-row pt-1">
               <button
                 onClick={() => setRemarksModalStaff(null)}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+                className="gps-btn border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSaveRemarks}
-                className="px-4 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-black shadow-xs hover:bg-emerald-700"
+                className="gps-btn bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs"
               >
                 Save Remarks
               </button>

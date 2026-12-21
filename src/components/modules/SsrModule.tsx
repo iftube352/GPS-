@@ -21,7 +21,10 @@ import {
 import { SsrDataState, SsrStorageService } from '../../services/ssrStorageService';
 import { SsrExportService } from '../../services/ssrExportService';
 import { StorageFolderService, StoredFileRecord } from '../../services/storageFolderService';
-import { ViewModeToggle, useViewMode } from '../common/ViewModeToggle';
+import { useViewMode } from '../common/ViewModeToggle';
+import { useModuleBottomActions } from '../common/GlobalBottomActionBar';
+import { DateFormatter } from '../../utils/dateFormatter';
+import { FormattedDateInput } from '../common/FormattedDateInput';
 
 interface SsrModuleProps {
   onBack: () => void;
@@ -30,7 +33,7 @@ interface SsrModuleProps {
 
 export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
   const [data, setData] = useState<SsrDataState>(() => SsrStorageService.getSsrData());
-  const [viewMode, setViewMode] = useViewMode('ssr_module');
+  const [viewMode] = useViewMode('ssr_module');
   const [activePage, setActivePage] = useState<number>(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
@@ -197,118 +200,114 @@ export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
     </div>
   );
 
+  useModuleBottomActions(
+    'ssr_module',
+    [
+      {
+        id: 'back',
+        label: 'Back',
+        labelUr: 'واپس',
+        icon: <ArrowLeft size={15} />,
+        variant: 'neutral',
+        onClick: onBack,
+      },
+      {
+        id: 'ssr_save',
+        label: 'Save',
+        labelUr: 'محفوظ',
+        icon: <Save size={15} />,
+        variant: 'primary',
+        onClick: handleSaveToInternalStorage,
+      },
+      {
+        id: 'ssr_preview',
+        label: 'Preview',
+        labelUr: 'پریویو',
+        icon: <Eye size={15} />,
+        variant: 'info',
+        onClick: () => setShowPreviewModal(true),
+      },
+      {
+        id: 'ssr_print',
+        label: 'Print 16',
+        labelUr: 'پرنٹ',
+        icon: <Printer size={15} />,
+        variant: 'warning',
+        onClick: handlePrint,
+      },
+      {
+        id: 'ssr_reopen',
+        label: 'Reopen Saved',
+        labelUr: 'محفوظ کھولیں',
+        icon: <FolderOpen size={15} />,
+        variant: 'secondary',
+        onClick: handleOpenSavedRecordsModal,
+        overflowOnly: true,
+      },
+      {
+        id: 'ssr_pdf',
+        label: 'Export PDF',
+        labelUr: 'پی ڈی ایف',
+        icon: <FileText size={15} />,
+        variant: 'danger',
+        onClick: handleSavePdf,
+        overflowOnly: true,
+      },
+      {
+        id: 'ssr_doc',
+        label: 'Export Word',
+        labelUr: 'ورڈ',
+        icon: <FileText size={15} />,
+        variant: 'info',
+        onClick: handleSaveDocx,
+        overflowOnly: true,
+      },
+      {
+        id: 'ssr_xlsx',
+        label: 'Export Excel',
+        labelUr: 'ایکسل',
+        icon: <FileSpreadsheet size={15} />,
+        variant: 'success',
+        onClick: handleSaveXlsx,
+        overflowOnly: true,
+      },
+      {
+        id: 'ssr_jpg',
+        label: 'Export JPG',
+        labelUr: 'تصویر',
+        icon: <ImageIcon size={15} />,
+        variant: 'warning',
+        onClick: handleSaveJpg,
+        overflowOnly: true,
+      },
+      {
+        id: 'ssr_reset',
+        label: 'Reset Defaults',
+        labelUr: 'ری سیٹ',
+        icon: <RotateCcw size={15} />,
+        variant: 'neutral',
+        onClick: handleResetDefaults,
+        overflowOnly: true,
+      },
+    ],
+    [activePage, lang]
+  );
+
   return (
     <div className="p-3 sm:p-4 space-y-4 pb-20 animate-fade-in max-w-6xl mx-auto">
       {/* Top Header Card */}
-      <div className="bg-gradient-to-r from-teal-900 via-emerald-800 to-slate-900 text-white rounded-3xl p-4 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="w-10 h-10 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-all active:scale-95"
-            title="Go Back"
-          >
-            <ArrowLeft size={19} />
-          </button>
-          <div>
-            <h2 className="text-xl font-black tracking-tight">
+      <div className="bg-gradient-to-r from-teal-900 via-emerald-800 to-slate-900 text-white rounded-3xl p-4 shadow-xl gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-xl font-black tracking-tight truncate">
               {lang === 'ur'
                 ? 'سکول سیلف رپورٹنگ (SSR)'
                 : 'School Self Reporting (SSR)'}
             </h2>
+            <p className="text-[11px] text-emerald-200 font-semibold">
+              Page {activePage} of 16 • GPS Chambai Kohat (EMIS 16454)
+            </p>
           </div>
-        </div>
-
-        {/* Action Buttons: View Mode, Save to Internal Storage, Reopen Saved, Preview, Print, Save As */}
-        <div className="flex items-center gap-1.5 flex-wrap self-end md:self-center relative">
-          <ViewModeToggle mode={viewMode} onChange={setViewMode} className="bg-white/95" />
-
-          <button
-            onClick={handleSaveToInternalStorage}
-            className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-            title="Save SSR Record to Internal Storage (GPS Chambai/SSR)"
-          >
-            <Save size={15} />
-            <span>Save to Storage</span>
-          </button>
-
-          <button
-            onClick={handleOpenSavedRecordsModal}
-            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black flex items-center gap-1.5 border border-white/20 transition-all active:scale-95"
-            title="Reopen Saved SSR Records"
-          >
-            <FolderOpen size={15} />
-            <span>Reopen Saved</span>
-          </button>
-
-          <button
-            onClick={() => setShowPreviewModal(true)}
-            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black flex items-center gap-1.5 border border-white/20 transition-all active:scale-95"
-            title="Print Preview All 16 Pages"
-          >
-            <Eye size={15} />
-            <span>Preview</span>
-          </button>
-
-          <button
-            onClick={handlePrint}
-            className="px-3 py-2 rounded-xl bg-white text-emerald-950 text-xs font-black flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-            title="Print All 16 Pages"
-          >
-            <Printer size={15} />
-            <span>Print All 16</span>
-          </button>
-
-          {/* Export Dropdown (PDF, DOCX, XLSX, JPG) */}
-          <div className="relative">
-            <button
-              onClick={() => setShowExportMenu(!showExportMenu)}
-              className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-            >
-              <Download size={15} />
-              <span>Export...</span>
-            </button>
-
-            {showExportMenu && (
-              <div className="absolute right-0 top-full mt-2 w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 p-1.5 z-50 text-slate-900 space-y-1 animate-fade-in">
-                <button
-                  onClick={handleSavePdf}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 flex items-center gap-2 text-xs font-bold transition-colors"
-                >
-                  <FileText size={16} className="text-rose-600" />
-                  <span>Export as PDF (.pdf)</span>
-                </button>
-                <button
-                  onClick={handleSaveDocx}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 flex items-center gap-2 text-xs font-bold transition-colors"
-                >
-                  <FileText size={16} className="text-blue-600" />
-                  <span>Export as Word (.doc)</span>
-                </button>
-                <button
-                  onClick={handleSaveXlsx}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 flex items-center gap-2 text-xs font-bold transition-colors"
-                >
-                  <FileSpreadsheet size={16} className="text-emerald-600" />
-                  <span>Export as Excel (.xlsx)</span>
-                </button>
-                <button
-                  onClick={handleSaveJpg}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 flex items-center gap-2 text-xs font-bold transition-colors"
-                >
-                  <ImageIcon size={16} className="text-amber-600" />
-                  <span>Export as Image (.jpg)</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <button
-            onClick={handleResetDefaults}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-all"
-            title="Reset to Defaults"
-          >
-            <RotateCcw size={16} />
-          </button>
         </div>
       </div>
 
@@ -361,22 +360,24 @@ export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="gps-btn-toolbar">
             <button
+              type="button"
               disabled={activePage === 1}
               onClick={() => setActivePage((p) => Math.max(1, p - 1))}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 text-xs font-bold flex items-center gap-1"
+              className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
             >
-              <ChevronLeft size={14} />
+              <ChevronLeft size={15} />
               <span>Prev Page</span>
             </button>
             <button
+              type="button"
               disabled={activePage === 16}
               onClick={() => setActivePage((p) => Math.min(16, p + 1))}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 text-xs font-bold flex items-center gap-1"
+              className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
             >
               <span>Next Page</span>
-              <ChevronRight size={14} />
+              <ChevronRight size={15} />
             </button>
           </div>
         </div>
@@ -1121,15 +1122,15 @@ export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
                         />
                       </td>
                       <td className="p-2">
-                        <input
-                          type="date"
+                        <FormattedDateInput
                           value={hr.appointmentDate}
-                          onChange={(e) => {
+                          onChange={(val) => {
                             const copy = [...data.hrStaffRows];
-                            copy[i].appointmentDate = e.target.value;
+                            copy[i].appointmentDate = val;
                             updateField('hrStaffRows', copy);
                           }}
-                          className="w-full px-2 py-1 rounded border border-slate-300 text-xs"
+                          aria-label="Appointment Date"
+                          className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white"
                         />
                       </td>
                       <td className="p-2">
@@ -1557,8 +1558,10 @@ export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowSavedRecordsModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"
+                className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-700"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -1580,12 +1583,13 @@ export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
                         {f.fileName}
                       </div>
                       <div className="text-[10px] font-semibold text-slate-500">
-                        Saved: {new Date(f.createdAt).toLocaleString()}
+                        Saved: {DateFormatter.formatDateTime(f.createdAt)}
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleReopenSavedSsrFile(f)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-black shrink-0"
+                      className="gps-btn gps-btn-sm bg-emerald-700 hover:bg-emerald-600 text-white shrink-0"
                     >
                       Reopen Record
                     </button>
@@ -1602,44 +1606,49 @@ export const SsrModule: React.FC<SsrModuleProps> = ({ onBack, lang }) => {
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 animate-fade-in">
           <div className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden">
             {/* Modal Header */}
-            <div className="bg-emerald-900 text-white p-3.5 px-5 flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <School size={20} className="text-amber-300" />
-                <div>
-                  <h3 className="text-sm font-black">
+            <div className="bg-emerald-900 text-white p-3.5 px-5 gps-module-header border-b border-emerald-800 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <School size={20} className="text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black truncate">
                     Official SSR 2026-27 Document Preview (All 16 Pages)
                   </h3>
-                  <p className="text-[10px] text-emerald-200">
+                  <p className="text-[10px] text-emerald-200 truncate">
                     GPS Chambai Kohat • EMIS {data.emisCode} • Head Mobile: {data.headMobileNo}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="gps-btn-toolbar">
                 <button
+                  type="button"
                   onClick={handleSavePdf}
-                  className="px-3 py-1.5 rounded-xl bg-white text-emerald-950 text-xs font-black flex items-center gap-1 shadow-xs"
+                  className="gps-btn gps-btn-sm bg-white hover:bg-slate-100 text-emerald-950 shadow-xs"
                 >
-                  <Download size={14} />
+                  <Download size={15} />
                   <span>Save PDF</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handleSaveDocx}
-                  className="px-3 py-1.5 rounded-xl bg-sky-500 text-white text-xs font-black flex items-center gap-1 shadow-xs"
+                  className="gps-btn gps-btn-sm bg-sky-500 hover:bg-sky-400 text-white shadow-xs"
                 >
-                  <FileText size={14} />
+                  <FileText size={15} />
                   <span>Export Doc</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handlePrint}
-                  className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 shadow-xs"
+                  className="gps-btn gps-btn-sm bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs"
                 >
-                  <Printer size={14} />
+                  <Printer size={15} />
                   <span>Print All 16 Pages</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setShowPreviewModal(false)}
-                  className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+                  className="gps-btn-icon bg-white/10 hover:bg-white/20 text-white"
+                  aria-label="Close preview"
                 >
                   <X size={16} />
                 </button>

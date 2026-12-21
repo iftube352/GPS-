@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { OFFICIAL_SIX_CLASSES } from '../../../utils/classColors';
 import { printHtmlDocument, saveFileToGpsChambaiFolder, executeIframePrint, buildOfficialPrintHtml, exportAndSaveRealPdf } from '../../../services/printAndFileService';
+import { useModuleBottomActions } from '../../common/GlobalBottomActionBar';
 
 interface AiPortalSubmoduleProps {
   onBack: () => void;
@@ -386,17 +387,42 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
 
   const ActiveLogo = selectedModel.LogoComponent;
 
+  useModuleBottomActions(
+    'ai_portal',
+    [
+      {
+        id: 'back',
+        label: 'Back',
+        labelUr: 'واپس',
+        icon: <ArrowLeft size={15} />,
+        variant: 'neutral',
+        onClick: onBack,
+      },
+      {
+        id: 'ai_print',
+        label: 'Print',
+        labelUr: 'پرنٹ',
+        icon: <Printer size={15} />,
+        variant: 'primary',
+        onClick: handlePrintOutput,
+      },
+      {
+        id: 'ai_save_pdf',
+        label: 'Save PDF',
+        labelUr: 'پی ڈی ایف',
+        icon: <Download size={15} />,
+        variant: 'secondary',
+        onClick: handleSavePdfOutput,
+      },
+    ],
+    [lang]
+  );
+
   return (
     <div className="p-3.5 space-y-4 pb-16 animate-fade-in max-w-5xl mx-auto">
       {/* Top Banner */}
-      <div className="bg-gradient-to-r from-violet-800 via-indigo-800 to-sky-800 text-white rounded-3xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="w-10 h-10 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
-          >
-            <ArrowLeft size={19} />
-          </button>
+      <div className="bg-gradient-to-r from-violet-800 via-indigo-800 to-sky-800 text-white rounded-3xl p-4 shadow-lg gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-12 h-12 rounded-2xl bg-white p-1 border border-white/25 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
             <img
               src="/assets/aistudio/image_035.svg"
@@ -404,10 +430,10 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
               className="w-full h-full object-contain"
             />
           </div>
-          <div>
-            <h2 className="text-xl font-black tracking-tight flex items-center gap-2">
-              <Sparkles size={22} className="text-amber-300" />
-              <span>
+          <div className="min-w-0">
+            <h2 className="text-xl font-black tracking-tight flex items-center gap-2 truncate">
+              <Sparkles size={20} className="text-amber-300 shrink-0" />
+              <span className="truncate">
                 {lang === 'ur'
                   ? 'مصنوعی ذہانت (AI) ماڈلز و تعلیمی جنریٹر'
                   : 'AI Models & Teaching Generator'}
@@ -417,26 +443,6 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
               Select model to work in app or launch external portal
             </p>
           </div>
-        </div>
-
-        {/* Global Print & PDF Buttons */}
-        <div className="flex items-center gap-2 self-end sm:self-center">
-          <button
-            onClick={handlePrintOutput}
-            className="px-3.5 py-2 rounded-xl bg-white text-slate-900 text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
-            title="Print AI Resource"
-          >
-            <Printer size={15} />
-            <span>Print</span>
-          </button>
-          <button
-            onClick={handleSavePdfOutput}
-            className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
-            title="Save as PDF or HTML"
-          >
-            <Download size={15} />
-            <span>Save PDF</span>
-          </button>
         </div>
       </div>
 
@@ -510,13 +516,13 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
       </div>
 
       {/* Selected Model Focus Bar & Work Mode Switcher */}
-      <div className="bg-slate-900 text-white rounded-3xl p-3.5 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
-        <div className="flex items-center gap-3">
+      <div className="bg-slate-900 text-white rounded-3xl p-3.5 px-4 gps-module-header shadow-md">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0">
             <ActiveLogo size={38} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-black text-white">{selectedModel.name}</span>
               <span className="text-[10px] font-bold text-amber-300 bg-amber-400/20 px-2 py-0.5 rounded-md">
                 Active in App
@@ -529,21 +535,21 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
         </div>
 
         {/* Action Buttons: Work in App or Launch */}
-        <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+        <div className="gps-btn-toolbar">
           <button
             onClick={handleGenerateInApp}
-            className="px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-md"
           >
-            <Sparkles size={14} className={isGenerating ? 'animate-spin' : ''} />
+            <Sparkles size={16} className={isGenerating ? 'animate-spin' : ''} />
             <span>Generate with {selectedModel.name}</span>
           </button>
 
           <button
             onClick={() => handleLaunchExternal(selectedModel)}
-            className="px-3.5 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black flex items-center gap-1.5 border border-slate-700 active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-white border-slate-700"
             title={`Open official ${selectedModel.name} website in new tab with copied prompt`}
           >
-            <ExternalLink size={13} />
+            <ExternalLink size={16} />
             <span>Launch Web</span>
           </button>
         </div>
@@ -649,23 +655,23 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
               className="w-full p-3 rounded-2xl border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500 leading-relaxed"
             />
 
-            <div className="flex items-center gap-2 pt-1">
+            <div className="gps-btn-row pt-1">
               <button
                 type="button"
                 onClick={handleGenerateInApp}
-                className="flex-1 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                className="gps-btn bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm"
               >
-                <Sparkles size={14} className={isGenerating ? 'animate-spin' : ''} />
+                <Sparkles size={16} className={isGenerating ? 'animate-spin' : ''} />
                 <span>Generate in App</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleLaunchExternal(selectedModel)}
-                className="py-2.5 px-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                className="gps-btn bg-slate-900 hover:bg-slate-800 text-white border-slate-900 shadow-sm"
                 title={`Open ${selectedModel.name} web app`}
               >
-                <ExternalLink size={13} />
+                <ExternalLink size={16} />
                 <span>Launch</span>
               </button>
             </div>
@@ -675,13 +681,13 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
         {/* Right Column: AI Output & Printable Result */}
         <div className="lg:col-span-7 space-y-3">
           <div className="bg-white rounded-3xl p-4 border border-slate-200 shadow-2xs space-y-3 flex flex-col h-full min-h-[480px]">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden">
+            <div className="gps-module-header border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0">
                   <ActiveLogo size={28} />
                 </div>
-                <div>
-                  <h4 className="text-xs font-black text-slate-900">
+                <div className="min-w-0">
+                  <h4 className="text-xs font-black text-slate-900 truncate">
                     {selectedModel.name} Response
                   </h4>
                   <p className="text-[10px] text-slate-400 font-bold">
@@ -690,29 +696,29 @@ export const AiPortalSubmodule: React.FC<AiPortalSubmoduleProps> = ({ onBack, la
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="gps-btn-toolbar">
                 <button
                   type="button"
                   onClick={handleCopyOutput}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 transition-colors"
+                  className="gps-btn gps-btn-sm bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
                 >
-                  {copiedOutput ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                  {copiedOutput ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
                   <span>{copiedOutput ? 'Copied' : 'Copy'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handlePrintOutput}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1 shadow-xs hover:bg-slate-800"
+                  className="gps-btn gps-btn-sm bg-slate-900 hover:bg-slate-800 text-white border-slate-900 shadow-xs"
                 >
-                  <Printer size={13} />
+                  <Printer size={16} />
                   <span>Print</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleSavePdfOutput}
-                  className="px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center gap-1 shadow-xs"
+                  className="gps-btn gps-btn-sm bg-violet-600 hover:bg-violet-700 text-white border-violet-600 shadow-xs"
                 >
-                  <Download size={13} />
+                  <Download size={16} />
                   <span>PDF</span>
                 </button>
               </div>

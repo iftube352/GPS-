@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { forwardRef, useImperativeHandle, useState, useRef } from 'react';
 import {
   Palette,
   Save,
@@ -38,9 +38,12 @@ import {
   ALL_SUPPORTED_FILE_FORMATS,
   FileFormatIcon,
 } from '../common/FileFormatIcon';
-import { pickImageFromAndroidOrWeb } from '../../utils/androidPhotoPicker';
+import {
+  compressCustomizationImages,
+  compressFileToDataUrl,
+  pickImageFromAndroidOrWeb,
+} from '../../utils/androidPhotoPicker';
 import { StorageFolderService } from '../../services/storageFolderService';
-import { GpsChambaiFolderModal } from '../common/GpsChambaiFolderModal';
 
 export interface CustomizableCardMeta {
   id: string;
@@ -54,9 +57,17 @@ export interface CustomizableCardMeta {
   DefaultIcon: React.FC<{ size?: number; className?: string }>;
 }
 
+export interface HomeCustomizationStudioHandle {
+  saveNow: () => void;
+  resetSelectedCard: () => void;
+  resetAll: () => void;
+}
+
 interface HomeCustomizationModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+  isOpen?: boolean;
+  onClose?: () => void;
+  embedded?: boolean;
+  bare?: boolean;
   lang: Language;
   cardsMeta: CustomizableCardMeta[];
   onCustomizationApplied: (next: AppCustomizationSettings) => void;
@@ -72,13 +83,18 @@ type CustomizeTabId =
   | 'card_icons'
   | 'file_icons';
 
-export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
-  isOpen,
+export const HomeCustomizationModal = forwardRef<
+  HomeCustomizationStudioHandle,
+  HomeCustomizationModalProps
+>(({
+  isOpen = true,
   onClose,
+  embedded = false,
+  bare = false,
   lang,
   cardsMeta,
   onCustomizationApplied,
-}) => {
+}, ref) => {
   const [draft, setDraft] = useState<AppCustomizationSettings>(() =>
     StorageService.getCustomization()
   );
@@ -93,16 +109,11 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Storage Picker Modal State
-  const [storagePickerOpen, setStoragePickerOpen] = useState(false);
-  const [storagePickerCallback, setStoragePickerCallback] = useState<
-    ((dataUrl: string) => void) | null
-  >(null);
-
   const fallbackFileInputRef = useRef<HTMLInputElement>(null);
+  const phoneFileManagerInputRef = useRef<HTMLInputElement>(null);
   const pendingFallbackCallbackRef = useRef<((dataUrl: string) => void) | null>(null);
 
-  if (!isOpen) return null;
+  if (!embedded && !isOpen) return null;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -110,8 +121,8 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
   };
 
   const openStorageImagePicker = (cb: (dataUrl: string) => void) => {
-    setStoragePickerCallback(() => cb);
-    setStoragePickerOpen(true);
+    pendingFallbackCallbackRef.current = cb;
+    phoneFileManagerInputRef.current?.click();
   };
 
   const pickGalleryImage = async (
@@ -120,9 +131,9 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
   ) => {
     pendingFallbackCallbackRef.current = cb;
     const res = await pickImageFromAndroidOrWeb({
-      maxWidth: options?.maxWidth || 1000,
-      maxHeight: options?.maxHeight || 1000,
-      quality: 0.88,
+      maxWidth: options?.maxWidth || 720,
+      maxHeight: options?.maxHeight || 720,
+      quality: 0.8,
       fallbackInputRef: fallbackFileInputRef,
     });
     if (res?.dataUrl) {
@@ -140,13 +151,11 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
   const handleFallbackInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string' && pendingFallbackCallbackRef.current) {
-        pendingFallbackCallbackRef.current(reader.result);
+    void compressFileToDataUrl(file, 720, 720, 0.8).then((res) => {
+      if (res?.dataUrl && pendingFallbackCallbackRef.current) {
+        pendingFallbackCallbackRef.current(res.dataUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    });
     e.target.value = '';
   };
 
@@ -208,21 +217,58 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
   };
 
   const handleConfirmResetAll = () => {
-    const resetState = StorageService.resetCustomization();
+    const existing = StorageService.getCustomization();
+    const resetBase = StorageService.resetCustomization();
+    const resetState: AppCustomizationSettings = {
+      ...resetBase,
+      fontPreferences: existing.fontPreferences,
+      typographyConfig: existing.typographyConfig,
+    };
+    StorageService.saveCustomization(resetState);
     setDraft(resetState);
     onCustomizationApplied(resetState);
     setConfirmResetAll(false);
-    showToast('All Home Screen customizations restored to factory defaults!');
+    showToast('All Home Screen customizations restored to factory defaults (font settings preserved)!');
   };
 
   const handleApplyAndSave = () => {
-    StorageService.saveCustomization(draft);
-    onCustomizationApplied(draft);
-    showToast('All Home Screen customizations saved permanently!');
-    setTimeout(() => {
-      onClose();
-    }, 450);
+    const latestStored = StorageService.getCustomization();
+    const latestFontPreferences = latestStored.fontPreferences || draft.fontPreferences;
+    const latestTypographyConfig = latestStored.typographyConfig || draft.typographyConfig;
+    // Always preserve separate Dashboard wallpaper/template settings & live theme mode when saving from inline studio
+    const mergedDraft: AppCustomizationSettings = embedded
+      ? {
+          ...draft,
+          themeMode: latestStored.themeMode,
+          headerBgColor: latestStored.headerBgColor,
+          dashboardWallpaperUrl: latestStored.dashboardWallpaperUrl,
+          dashboardWallpaperConfig: latestStored.dashboardWallpaperConfig,
+          fontPreferences: latestFontPreferences,
+          typographyConfig: latestTypographyConfig,
+        }
+      : {
+          ...draft,
+          fontPreferences: latestFontPreferences,
+          typographyConfig: latestTypographyConfig,
+        };
+    void compressCustomizationImages(mergedDraft).then((compressedDraft) => {
+      setDraft(compressedDraft);
+      StorageService.saveCustomization(compressedDraft);
+      onCustomizationApplied(compressedDraft);
+      showToast('All customizations saved permanently!');
+      if (!embedded && onClose) {
+        setTimeout(() => {
+          onClose();
+        }, 450);
+      }
+    });
   };
+
+  useImperativeHandle(ref, () => ({
+    saveNow: handleApplyAndSave,
+    resetSelectedCard: () => handleResetIndividualCard(selectedCardKey),
+    resetAll: () => handleConfirmResetAll(),
+  }));
 
   // Compute live preview style for selected card
   const renderLiveCardPreview = () => {
@@ -355,7 +401,14 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div
+      data-testid={embedded ? 'inline-full-customization-studio' : 'home-customization-modal'}
+      className={
+        embedded
+          ? 'w-full'
+          : 'fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto'
+      }
+    >
       <input
         ref={fallbackFileInputRef}
         type="file"
@@ -363,21 +416,32 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
         onChange={handleFallbackInputChange}
         className="hidden"
       />
-
-      {/* GPS Chambai Storage Picker Modal */}
-      <GpsChambaiFolderModal
-        isOpen={storagePickerOpen}
-        onClose={() => setStoragePickerOpen(false)}
-        selectFilterMimePrefix="image/"
-        onSelectFile={(_entry, dataUrl) => {
-          storagePickerCallback?.(dataUrl);
-          setStoragePickerOpen(false);
-        }}
+      <input
+        ref={phoneFileManagerInputRef}
+        type="file"
+        accept="*/*"
+        onChange={handleFallbackInputChange}
+        className="hidden"
       />
 
-      <div className="bg-slate-50 w-full max-w-5xl rounded-3xl shadow-2xl border-2 border-emerald-600 overflow-hidden flex flex-col max-h-[94vh]">
+      <div
+        className={
+          bare
+            ? 'w-full flex flex-col'
+            : embedded
+            ? 'bg-slate-50 dark:bg-slate-900/95 w-full rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col'
+            : 'bg-slate-50 w-full max-w-5xl rounded-3xl shadow-2xl border-2 border-emerald-600 overflow-hidden flex flex-col max-h-[94vh]'
+        }
+      >
         {/* TOP HEADER & LIVE PREVIEW BAR */}
-        <div className="bg-slate-900 text-white p-3.5 sm:p-4 border-b border-slate-800 space-y-3 shrink-0">
+        <div
+          className={
+            bare
+              ? 'bg-slate-900 text-white p-3 rounded-2xl border border-slate-700/80 space-y-2.5 shrink-0'
+              : 'bg-slate-900 text-white p-3.5 sm:p-4 border-b border-slate-800 space-y-3 shrink-0'
+          }
+        >
+          {!bare && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-1.5">
@@ -391,42 +455,45 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="gps-btn-toolbar">
               <button
                 type="button"
                 onClick={handleApplyAndSave}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm"
+                className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
               >
-                <Save size={14} />
+                <Save size={16} />
                 <span>Apply &amp; Save</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleResetIndividualCard(selectedCardKey)}
-                className="px-2.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1"
+                className="gps-btn gps-btn-sm bg-amber-500 hover:bg-amber-400 text-slate-950"
                 title="Reset currently selected card"
               >
-                <RotateCcw size={13} />
+                <RotateCcw size={16} />
                 <span>Reset Card</span>
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmResetAll(true)}
-                className="px-2.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1"
+                className="gps-btn gps-btn-sm bg-rose-600 hover:bg-rose-500 text-white"
               >
-                <RotateCcw size={13} />
+                <RotateCcw size={16} />
                 <span>Reset All</span>
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center gap-1"
-              >
-                <X size={14} />
-                <span>Cancel</span>
-              </button>
+              {!embedded && onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+                >
+                  <X size={16} />
+                  <span>Cancel</span>
+                </button>
+              )}
             </div>
           </div>
+          )}
 
           {toast && (
             <div className="bg-emerald-800/90 border border-emerald-400 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2">
@@ -464,8 +531,8 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
             </div>
           </div>
 
-          {/* 8 CATEGORY TABS (A through I) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 pt-0.5">
+          {/* 8 CATEGORY TABS (A through H — Font settings moved to Other Module -> Font Manager) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
             {[
               { id: 'movement', label: 'A. Move & Grid', icon: Move },
               { id: 'colors', label: 'B. Colors & Grad', icon: Palette },
@@ -483,13 +550,13 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id as CustomizeTabId)}
-                  className={`py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
+                  className={`gps-btn gps-btn-sm ${
                     active
                       ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border-slate-700'
                   }`}
                 >
-                  <Icon size={13} className="shrink-0" />
+                  <Icon size={15} className="shrink-0" />
                   <span className="truncate">{t.label}</span>
                 </button>
               );
@@ -497,8 +564,8 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
           </div>
         </div>
 
-        {/* MODAL BODY */}
-        <div className="p-4 overflow-y-auto space-y-4 flex-1 text-xs">
+        {/* MODAL / INLINE BODY */}
+        <div className={bare ? 'pt-3 space-y-3.5 text-xs' : embedded ? 'p-3.5 space-y-4 text-xs' : 'p-4 overflow-y-auto space-y-4 flex-1 text-xs'}>
           {/* ================= SECTION A: CARD MOVEMENT & POSITION ================= */}
           {activeTab === 'movement' && (
             <div className="space-y-4">
@@ -525,9 +592,9 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                       });
                       showToast('Restored default card arrangement & grid dimensions!');
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-black flex items-center gap-1"
+                    className="gps-btn gps-btn-sm bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
                   >
-                    <RotateCcw size={13} />
+                    <RotateCcw size={15} />
                     <span>Restore Default Arrangement</span>
                   </button>
                 </div>
@@ -650,24 +717,26 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="gps-icon-bar shrink-0">
                         <button
                           type="button"
                           disabled={idx === 0}
                           onClick={() => moveHomeCardByIndex(idx, idx - 1)}
-                          className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+                          className="gps-btn-icon bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
                           title="Move Up / Left"
+                          aria-label="Move Up"
                         >
-                          <ArrowUp size={13} />
+                          <ArrowUp size={16} />
                         </button>
                         <button
                           type="button"
                           disabled={idx === homeCardsList.length - 1}
                           onClick={() => moveHomeCardByIndex(idx, idx + 1)}
-                          className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+                          className="gps-btn-icon bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
                           title="Move Down / Right"
+                          aria-label="Move Down"
                         >
-                          <ArrowDown size={13} />
+                          <ArrowDown size={16} />
                         </button>
                       </div>
                     </div>
@@ -710,7 +779,7 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                 return (
                   <div className="space-y-4">
                     {/* Color Mode Selector */}
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="gps-btn-grid">
                       {[
                         { id: 'solid', label: 'Solid Color' },
                         { id: 'gradient2', label: '2-Color Gradient' },
@@ -724,10 +793,10 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                               colorMode: m.id as CustomCardAdvancedConfig['colorMode'],
                             })
                           }
-                          className={`py-2.5 px-3 rounded-xl font-black border text-xs ${
+                          className={`gps-btn ${
                             mode === m.id
                               ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
                           {m.label}
@@ -960,8 +1029,8 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
           {/* ================= SECTION C: CARD RENAMING ================= */}
           {activeTab === 'renaming' && (
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="gps-module-header">
+                <div className="min-w-0 flex-1">
                   <h3 className="text-sm font-black text-slate-900">
                     C. Rename Any Card (English, Urdu Nastaleeq &amp; Subtitle)
                   </h3>
@@ -975,9 +1044,9 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                     setDraft({ ...draft, cardCustomNames: {} });
                     showToast('All card names restored to defaults!');
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-black flex items-center gap-1"
+                  className="gps-btn gps-btn-sm bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
                 >
-                  <RotateCcw size={12} />
+                  <RotateCcw size={15} />
                   <span>Reset All Names</span>
                 </button>
               </div>
@@ -1084,7 +1153,7 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-black text-slate-900">
-                    D. Change Card Into Picture (Phone Gallery or GPS Chambai Storage)
+                    D. Change Card Into Picture (Phone Gallery or File Manager)
                   </h3>
                   <p className="text-[11px] text-slate-500 font-semibold">
                     Replace the selected card background with a custom photo while keeping text readable.
@@ -1129,13 +1198,13 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                         onClick={() =>
                           openStorageImagePicker((dataUrl) => {
                             updateCardAdv(activeCardMeta.key, { pictureUrl: dataUrl });
-                            showToast('Card picture applied from GPS Chambai Storage!');
+                            showToast('Card picture applied from Phone Files!');
                           })
                         }
                         className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black flex items-center gap-2 shadow-xs"
                       >
                         <FolderOpen size={14} />
-                        <span>Pick from GPS Chambai Storage</span>
+                        <span>Browse Phone Files (Internal Storage)</span>
                       </button>
                     </div>
 
@@ -1302,13 +1371,13 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                         onClick={() =>
                           openStorageImagePicker((dataUrl) => {
                             updateWp({ url: dataUrl });
-                            showToast('Wallpaper loaded from GPS Chambai Storage!');
+                            showToast('Wallpaper loaded from Phone Files!');
                           })
                         }
                         className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black flex items-center gap-2"
                       >
                         <FolderOpen size={14} />
-                        <span>Pick from GPS Chambai Storage</span>
+                        <span>Browse Phone Files (Internal Storage)</span>
                       </button>
                     </div>
 
@@ -1706,7 +1775,7 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                     G &amp; I. Built-in Icons &amp; Custom Icon Import from Phone / Storage
                   </h3>
                   <p className="text-[11px] text-slate-500 font-semibold">
-                    Import PNG, JPG, WEBP, or SVG icons from Phone Gallery or GPS Chambai Storage, or choose from built-in icons.
+                    Import PNG, JPG, WEBP, or SVG icons from Phone Gallery or Phone Internal Storage, or choose from built-in icons.
                   </p>
                 </div>
                 <button
@@ -1767,13 +1836,13 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                                 [activeCardMeta.key]: dataUrl,
                               },
                             }));
-                            showToast('Custom icon imported from GPS Chambai Storage!');
+                            showToast('Custom icon imported from Phone Files!');
                           })
                         }
                         className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black flex items-center gap-2"
                       >
                         <FolderOpen size={14} />
-                        <span>Pick Icon from GPS Chambai Storage</span>
+                        <span>Browse Phone Files (Internal Storage)</span>
                       </button>
                     </div>
 
@@ -1998,7 +2067,7 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
                     className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black flex items-center gap-1.5"
                   >
                     <FolderOpen size={14} />
-                    <span>From Storage</span>
+                    <span>Browse Phone Files</span>
                   </button>
 
                   {draft.fileFormatIcons?.[selectedFormatKey] && (
@@ -2094,4 +2163,6 @@ export const HomeCustomizationModal: React.FC<HomeCustomizationModalProps> = ({
       </div>
     </div>
   );
-};
+});
+
+HomeCustomizationModal.displayName = 'HomeCustomizationModal';

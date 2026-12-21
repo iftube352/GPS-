@@ -1,11 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import {
   Edit3,
   Save,
   Download,
-  ExternalLink,
   Upload,
   Printer,
   Share2,
@@ -24,8 +23,6 @@ import {
   Sparkles,
   Target,
   History,
-  Check,
-  Link2,
 } from 'lucide-react';
 import { SchoolAboutData } from '../../types';
 import { StorageService } from '../../services/storage';
@@ -34,6 +31,15 @@ import {
   saveFileToGpsChambaiFolder,
   shareDocumentOrFile,
 } from '../../services/printAndFileService';
+import {
+  SchoolSocialLinksCard,
+  FOUR_REMAINING_LINKS,
+  normalizeAndValidateSchoolUrl,
+  FourSocialLinkItem,
+} from '../common/SchoolSocialLinksCard';
+
+export { FOUR_REMAINING_LINKS, normalizeAndValidateSchoolUrl };
+export type { FourSocialLinkItem };
 
 interface SchoolAboutSectionProps {
   aboutPdfUrl?: string;
@@ -41,129 +47,6 @@ interface SchoolAboutSectionProps {
   onShowToast?: (msg: string) => void;
 }
 
-export interface FourSocialLinkItem {
-  id: 'facebook' | 'youtube' | 'whatsapp' | 'iemis';
-  name: string;
-  labelKey: 'facebookLabel' | 'youtubeLabel' | 'whatsappLabel' | 'iemisLabel';
-  urlKey: 'facebookUrl' | 'youtubeUrl' | 'whatsappUrl' | 'iemisUrl';
-  defaultLabel: string;
-  defaultUrl: string;
-  icon: string;
-  color: string;
-}
-
-export const FOUR_REMAINING_LINKS: FourSocialLinkItem[] = [
-  {
-    id: 'facebook',
-    name: 'Facebook',
-    labelKey: 'facebookLabel',
-    urlKey: 'facebookUrl',
-    defaultLabel: 'GPS Chambai Kohat Official Facebook',
-    defaultUrl: 'https://www.facebook.com/gpschambaikohat/',
-    icon: '/assets/aistudio/facebook_b4556ed7.png',
-    color: '#1877F2',
-  },
-  {
-    id: 'youtube',
-    name: 'YouTube',
-    labelKey: 'youtubeLabel',
-    urlKey: 'youtubeUrl',
-    defaultLabel: 'GPS Chambai Kohat YouTube Channel',
-    defaultUrl: 'https://www.youtube.com/@GPSChambaiKohat',
-    icon: '/assets/aistudio/yputube_d9e9a0fb.png',
-    color: '#FF0000',
-  },
-  {
-    id: 'whatsapp',
-    name: 'WhatsApp',
-    labelKey: 'whatsappLabel',
-    urlKey: 'whatsappUrl',
-    defaultLabel: 'WhatsApp Contact (+92 336 9053352)',
-    defaultUrl: 'https://wa.me/923369053352',
-    icon: '/assets/aistudio/whatsapp_236996ca.png',
-    color: '#16A34A',
-  },
-  {
-    id: 'iemis',
-    name: 'iEMIS',
-    labelKey: 'iemisLabel',
-    urlKey: 'iemisUrl',
-    defaultLabel: 'iEMIS KP E&SE Department HRMIS Portal',
-    defaultUrl:
-      'https://iemis.kpese.gov.pk/ords/r/emis/human-resource-management-information-system-hrmis/login',
-    icon: '/assets/aistudio/20260903_200547_79893d25.png',
-    color: '#065F46',
-  },
-];
-
-/**
- * Normalizes and validates a social media or website URL so it opens reliably on Android & Desktop.
- */
-export function normalizeAndValidateSchoolUrl(
-  rawUrl: string,
-  linkId?: 'facebook' | 'youtube' | 'whatsapp' | 'iemis'
-): { isValid: boolean; normalizedUrl: string; error?: string } {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed) {
-    return {
-      isValid: false,
-      normalizedUrl: '',
-      error: 'URL is empty. Please enter a valid https:// address.',
-    };
-  }
-
-  let candidate = trimmed;
-
-  // Handle WhatsApp phone number or wa.me shorthand
-  if (linkId === 'whatsapp' && /^\+?\d[\d\s-]{7,15}$/.test(candidate)) {
-    let digits = candidate.replace(/\D/g, '');
-    if (digits.startsWith('03')) {
-      digits = '92' + digits.slice(1);
-    }
-    candidate = `https://wa.me/${digits}`;
-  } else if (
-    !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate) &&
-    !candidate.startsWith('mailto:') &&
-    !candidate.startsWith('tel:')
-  ) {
-    candidate = `https://${candidate.replace(/^\/+/, '')}`;
-  }
-
-  // Convert desktop-only web.facebook.com to canonical www.facebook.com so Android opens native Facebook app
-  candidate = candidate.replace(
-    /^https?:\/\/web\.facebook\.com\b/i,
-    'https://www.facebook.com'
-  );
-
-  try {
-    const parsed = new URL(candidate);
-    const allowedProtocols = ['https:', 'http:', 'whatsapp:', 'fb:', 'vnd.youtube:', 'intent:'];
-    if (!allowedProtocols.includes(parsed.protocol)) {
-      return {
-        isValid: false,
-        normalizedUrl: candidate,
-        error: 'Unsupported URL protocol. Use https://',
-      };
-    }
-    if (
-      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-      (!parsed.hostname || !parsed.hostname.includes('.'))
-    ) {
-      return {
-        isValid: false,
-        normalizedUrl: candidate,
-        error: 'Please enter a complete domain name (e.g. https://www.facebook.com/...)',
-      };
-    }
-    return { isValid: true, normalizedUrl: parsed.toString() };
-  } catch {
-    return {
-      isValid: false,
-      normalizedUrl: candidate,
-      error: 'Invalid URL format. Please enter a valid https:// link.',
-    };
-  }
-}
 
 export function validateEmailAddress(email: string): boolean {
   const trimmed = (email || '').trim();
@@ -189,11 +72,6 @@ export const SchoolAboutSection: React.FC<SchoolAboutSectionProps> = ({
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<SchoolAboutData>(aboutData);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
-  const [editingLinkId, setEditingLinkId] = useState<
-    'facebook' | 'youtube' | 'whatsapp' | 'iemis' | null
-  >(null);
-  const [quickLinkDraftUrl, setQuickLinkDraftUrl] = useState<string>('');
-  const [quickLinkError, setQuickLinkError] = useState<string | null>(null);
 
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -203,6 +81,18 @@ export const SchoolAboutSection: React.FC<SchoolAboutSectionProps> = ({
   } | null>(null);
 
   const aboutPdfInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const syncAbout = () => {
+      const latest = StorageService.getSchoolAbout();
+      setAboutData(latest);
+      if (!isEditing) {
+        setDraft(latest);
+      }
+    };
+    window.addEventListener('gps-school-about-updated', syncAbout);
+    return () => window.removeEventListener('gps-school-about-updated', syncAbout);
+  }, [isEditing]);
 
   const notify = (message: string, type: 'success' | 'error' = 'success') => {
     setLocalToast({ type, message });
@@ -276,73 +166,6 @@ export const SchoolAboutSection: React.FC<SchoolAboutSectionProps> = ({
     setValidationErrors({});
     setIsEditing(false);
     notify('School About Me information saved permanently!');
-  };
-
-  const handleQuickSaveLinkUrl = (item: FourSocialLinkItem) => {
-    const check = normalizeAndValidateSchoolUrl(quickLinkDraftUrl, item.id);
-    if (!check.isValid) {
-      setQuickLinkError(check.error || 'Please enter a valid https:// URL.');
-      return;
-    }
-    const updated: SchoolAboutData = {
-      ...aboutData,
-      [item.urlKey]: check.normalizedUrl,
-    };
-    setAboutData(updated);
-    setDraft(updated);
-    StorageService.saveSchoolAbout(updated);
-    setEditingLinkId(null);
-    setQuickLinkError(null);
-    notify(`${item.name} link updated and saved permanently!`);
-  };
-
-  /**
-   * Opens one specific link on Android APK (preferring installed native app via Intent.ACTION_VIEW,
-   * falling back to mobile browser) or in a new tab on Desktop/Web.
-   */
-  const handleOpenSingleLink = (
-    e: React.MouseEvent,
-    item: FourSocialLinkItem
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    const rawUrl = aboutData[item.urlKey] || '';
-    const check = normalizeAndValidateSchoolUrl(rawUrl, item.id);
-
-    if (!check.isValid || !check.normalizedUrl) {
-      setEditingLinkId(item.id);
-      setQuickLinkDraftUrl(rawUrl || item.defaultUrl);
-      setQuickLinkError(
-        check.error || `The ${item.name} link is missing or invalid. Please enter a valid URL.`
-      );
-      notify(`Please enter a valid URL for ${item.name}.`, 'error');
-      return;
-    }
-
-    const targetUrl = check.normalizedUrl;
-    const isAndroidApkWebView =
-      typeof window !== 'undefined' &&
-      (window.location.hostname === 'appassets.androidplatform.net' ||
-        Boolean((window as any).AndroidBridge));
-
-    if (isAndroidApkWebView) {
-      // In the GPS Chambai Android APK, top-level navigation to an external host is intercepted
-      // by MainActivity$1.shouldOverrideUrlLoading, which launches Intent(Intent.ACTION_VIEW, uri)
-      // to open the native Android app (Facebook, YouTube, WhatsApp) or default mobile browser (iEMIS)
-      // without navigating the WebView away from the current screen.
-      window.location.assign(targetUrl);
-      return;
-    }
-
-    // Desktop / Mobile Web Browser: open in a separate tab using a clean anchor element
-    const anchor = document.createElement('a');
-    anchor.href = targetUrl;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
   };
 
   /**
@@ -935,7 +758,7 @@ export const SchoolAboutSection: React.FC<SchoolAboutSectionProps> = ({
             <input
               ref={aboutPdfInputRef}
               type="file"
-              accept=".pdf"
+              accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp"
               onChange={onUploadAboutPdf}
               className="hidden"
             />
@@ -1810,117 +1633,7 @@ export const SchoolAboutSection: React.FC<SchoolAboutSectionProps> = ({
               </div>
             )}
 
-            {/* PART 1 & PART 2: THE FOUR REMAINING SOCIAL MEDIA & PORTAL LINKS */}
-            {/* (Instagram, LinkedIn, and Twitter / X are completely removed) */}
-            <div className="space-y-2.5 pt-2">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
-                  Official Clickable Social Media &amp; Department Links
-                </h4>
-                <span className="text-[10px] font-bold text-emerald-700">
-                  Tap any link to open in app / browser
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {FOUR_REMAINING_LINKS.map((item) => {
-                  const currentUrl = aboutData[item.urlKey] || '';
-                  const currentLabel = aboutData[item.labelKey] || item.defaultLabel;
-                  const urlCheck = normalizeAndValidateSchoolUrl(currentUrl, item.id);
-                  const isEditingThisLink = editingLinkId === item.id;
-
-                  return (
-                    <div key={item.id} className="space-y-1.5">
-                      <div className="flex items-stretch gap-1.5">
-                        <a
-                          href={urlCheck.isValid ? urlCheck.normalizedUrl : '#'}
-                          onClick={(e) => handleOpenSingleLink(e, item)}
-                          style={{ backgroundColor: item.color }}
-                          className="flex-1 p-3 rounded-2xl text-white text-xs font-black flex items-center justify-between shadow-sm hover:opacity-95 active:scale-98 transition-all cursor-pointer select-none"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-xs">
-                              <img
-                                src={item.icon}
-                                alt={item.name}
-                                className="w-full h-full object-contain"
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] uppercase tracking-wider text-white/85 font-bold leading-none">
-                                  {item.name}
-                                </span>
-                                {!urlCheck.isValid && (
-                                  <span className="text-[9px] bg-rose-900/90 text-white px-1.5 py-0.2 rounded-full">
-                                    Fix URL
-                                  </span>
-                                )}
-                              </div>
-                              <div className="truncate font-black text-xs mt-0.5">
-                                {currentLabel}
-                              </div>
-                            </div>
-                          </div>
-                          <ExternalLink size={15} className="shrink-0 ml-2 text-white/90" />
-                        </a>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isEditingThisLink) {
-                              setEditingLinkId(null);
-                              setQuickLinkError(null);
-                            } else {
-                              setEditingLinkId(item.id);
-                              setQuickLinkDraftUrl(currentUrl || item.defaultUrl);
-                              setQuickLinkError(null);
-                            }
-                          }}
-                          className="px-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0"
-                          title={`Edit ${item.name} URL`}
-                        >
-                          <Link2 size={14} />
-                        </button>
-                      </div>
-
-                      {isEditingThisLink && (
-                        <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-300 space-y-1.5">
-                          <div className="text-[10px] font-black text-slate-700">
-                            Update {item.name} URL:
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="url"
-                              value={quickLinkDraftUrl}
-                              onChange={(e) => {
-                                setQuickLinkDraftUrl(e.target.value);
-                                setQuickLinkError(null);
-                              }}
-                              placeholder={item.defaultUrl}
-                              className="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleQuickSaveLinkUrl(item)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1"
-                            >
-                              <Check size={12} />
-                              <span>Save</span>
-                            </button>
-                          </div>
-                          {quickLinkError && (
-                            <div className="text-[10px] font-bold text-rose-600">
-                              {quickLinkError}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <SchoolSocialLinksCard onShowToast={notify} />
           </div>
         )}
       </div>

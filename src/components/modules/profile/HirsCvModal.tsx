@@ -16,6 +16,7 @@ import {
 import { HirsCvData, HirsCvEducationRow, HirsCvPostingRow, HirsCvBpsRow } from '../../../types';
 import { StorageService, DEFAULT_HIRS_CV } from '../../../services/storage';
 import { printHtmlDocument, saveFileToModuleFolder } from '../../../services/printAndFileService';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface HirsCvModalProps {
   isOpen: boolean;
@@ -334,12 +335,12 @@ export const HirsCvModal: React.FC<HirsCvModalProps> = ({ isOpen, onClose }) => 
                           className="border border-slate-300 rounded px-1 w-24 text-[10px]"
                         />
                       ) : (
-                        <span>{data.dob}</span>
+                        <span>{DateFormatter.format(data.dob)}</span>
                       )}
                     </div>
                     <div>
                       <span className="text-amber-700 font-extrabold">Govt. Service Entry: </span>
-                      <span>{data.dateOfEntry}</span>
+                      <span>{DateFormatter.format(data.dateOfEntry)}</span>
                     </div>
                     <div>
                       <span className="text-amber-700 font-extrabold">Mobile #: </span>
@@ -441,7 +442,7 @@ export const HirsCvModal: React.FC<HirsCvModalProps> = ({ isOpen, onClose }) => 
                           <tr key={p.id || idx} className="hover:bg-rose-50/50">
                             <td className="p-1 border-r border-rose-200 font-extrabold">{p.officeSchool}</td>
                             <td className="p-1 border-r border-rose-200">{p.designation}</td>
-                            <td className="p-1 border-r border-rose-200">{p.fromDate}</td>
+                            <td className="p-1 border-r border-rose-200">{DateFormatter.format(p.fromDate)}</td>
                             <td className="p-1 border-r border-rose-200 font-black text-rose-700">{p.status}</td>
                             <td className="p-1 border-r border-rose-200">{p.placementType}</td>
                             <td className="p-1 text-[8.5px]">{p.notification}</td>
@@ -461,7 +462,7 @@ export const HirsCvModal: React.FC<HirsCvModalProps> = ({ isOpen, onClose }) => 
                     {data.bpsJobTypes.map((b, idx) => (
                       <div key={b.id || idx} className="bg-white p-2 rounded border border-purple-200 space-y-0.5">
                         <div className="font-black text-purple-900">{b.bps} ({b.jobType})</div>
-                        <div>From: {b.fromDate} | Status: <span className="text-emerald-700 font-black">{b.status}</span></div>
+                        <div>From: {DateFormatter.format(b.fromDate)} | Status: <span className="text-emerald-700 font-black">{b.status}</span></div>
                         <div className="text-[9px] text-slate-500">Notif: {b.notification}</div>
                       </div>
                     ))}
@@ -477,7 +478,7 @@ export const HirsCvModal: React.FC<HirsCvModalProps> = ({ isOpen, onClose }) => 
                     <div className="space-y-0.5">
                       <div>Cadre Group: <span className="font-black text-cyan-900">{data.cadreTeaching}</span></div>
                       <div>Designation: {data.cadreDesignation} ({data.cadreBps})</div>
-                      <div>From Date: {data.cadreFromDate} | States: <span className="text-emerald-700 font-black">{data.cadreStates}</span></div>
+                      <div>From Date: {DateFormatter.format(data.cadreFromDate)} | States: <span className="text-emerald-700 font-black">{data.cadreStates}</span></div>
                       <div>Seniority Number: <span className="font-black text-purple-800">{data.cadreSeniorityNo}</span></div>
                     </div>
                     <div className="w-16 h-14 bg-cyan-100 rounded-lg flex items-center justify-center text-cyan-700 font-black text-xs shrink-0 border border-cyan-300">

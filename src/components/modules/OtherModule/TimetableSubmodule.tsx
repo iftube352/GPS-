@@ -17,6 +17,9 @@ import {
   exportAndSaveWordDoc,
 } from '../../../services/printAndFileService';
 import { useViewMode, ViewModeToggle } from '../../common/ViewModeToggle';
+import { useModuleBottomActions } from '../../common/GlobalBottomActionBar';
+import { SignatureStampLongPressZone } from '../../common/SignatureStampLongPressZone';
+import { StickerVaultService } from '../../../services/stickerVaultService';
 
 interface SubmoduleProps {
   onBack: () => void;
@@ -124,12 +127,17 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
     return DEFAULT_STRUCTURED_ROWS;
   });
   const [grid, setGrid] = useState<TimetableGridRow[]>([]);
+  const [teachingStaff, setTeachingStaff] = useState(() => StorageService.getTeachingStaff());
   const [activeTableMode, setActiveTableMode] = useState<'structured' | 'matrix'>('structured');
   const [viewMode, setViewMode] = useViewMode('timetable_module', 'list');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setGrid(StorageService.getTimetableGrid());
+    const syncStaff = () => setTeachingStaff(StorageService.getTeachingStaff());
+    syncStaff();
+    window.addEventListener('gps-staff-updated', syncStaff);
+    return () => window.removeEventListener('gps-staff-updated', syncStaff);
   }, []);
 
   const showToast = (msg: string) => {
@@ -221,6 +229,17 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
         </thead>
         <tbody>${structuredHtml}</tbody>
       </table>
+      <div style="margin-top:26px;display:flex;justify-content:flex-end;padding-right:16px;">
+        <div style="position:relative;overflow:visible;width:240px;text-align:center;padding-top:28px;">
+          ${StickerVaultService.renderPlacedOverlaysHtml('school_timetable_head')}
+          <div style="border-top:1.5px solid #0f172a;padding-top:5px;font-size:12px;font-weight:900;color:#0f172a;">
+            Head Teacher / PSHT Signature &amp; Seal
+          </div>
+          <div style="font-size:10px;font-weight:700;color:#475569;">
+            GPS Chambai Kohat (EMIS: 16454)
+          </div>
+        </div>
+      </div>
     `;
   };
 
@@ -252,55 +271,66 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
     showToast(`Exported ${res.filename} to ${res.folderPath}`);
   };
 
+  useModuleBottomActions(
+    'other_timetable',
+    [
+      {
+        id: 'back',
+        label: 'Back',
+        labelUr: 'واپس',
+        icon: <ArrowLeft size={15} />,
+        variant: 'neutral',
+        onClick: onBack,
+      },
+      {
+        id: 'save_timetable',
+        label: 'Save',
+        labelUr: 'محفوظ',
+        icon: <Save size={15} />,
+        variant: 'primary',
+        onClick: handleSavePermanently,
+      },
+      {
+        id: 'print_timetable',
+        label: 'Print',
+        labelUr: 'پرنٹ',
+        icon: <Printer size={15} />,
+        variant: 'info',
+        onClick: handlePrintTimetable,
+      },
+      {
+        id: 'pdf_timetable',
+        label: 'Save PDF',
+        labelUr: 'پی ڈی ایف',
+        icon: <Download size={15} />,
+        variant: 'danger',
+        onClick: handleSavePdf,
+      },
+      {
+        id: 'doc_timetable',
+        label: 'Export Doc',
+        labelUr: 'ورڈ',
+        icon: <FileSpreadsheet size={15} />,
+        variant: 'warning',
+        onClick: handleExportWord,
+        overflowOnly: true,
+      },
+    ],
+    [structuredRows.length, lang]
+  );
+
   return (
     <div className="p-3.5 space-y-4 pb-8 animate-fade-in">
       {/* Header */}
-      <div className="bg-gradient-to-r from-sky-700 to-blue-800 text-white rounded-3xl p-4 shadow-lg flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div>
-            <h2 className="text-lg font-black tracking-tight">
+      <div className="bg-gradient-to-r from-sky-700 to-blue-800 text-white rounded-3xl p-4 shadow-lg gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-lg font-black tracking-tight truncate">
               {lang === 'ur' ? 'سکول ٹائم ٹیبل' : 'Master School Time Table'}
             </h2>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ViewModeToggle mode={viewMode} onChange={setViewMode} lang={lang} />
-          <button
-            onClick={handlePrintTimetable}
-            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black flex items-center gap-1"
-          >
-            <Printer size={14} />
-            <span>Print Preview</span>
-          </button>
-          <button
-            onClick={handleSavePdf}
-            className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1"
-          >
-            <Download size={14} />
-            <span>Save PDF</span>
-          </button>
-          <button
-            onClick={handleExportWord}
-            className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1"
-          >
-            <FileSpreadsheet size={14} />
-            <span>Export Doc</span>
-          </button>
-          <button
-            onClick={handleSavePermanently}
-            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1 shadow-md active:scale-95"
-          >
-            <Save size={14} />
-            <span>Save</span>
-          </button>
-        </div>
+        <ViewModeToggle mode={viewMode} onChange={setViewMode} lang={lang} />
       </div>
 
       {savedNotice && (
@@ -311,24 +341,24 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
       )}
 
       {/* Switch between Requirement 10.E Table (Day | Time | Teacher Name | Subject) & Weekly 7-Period Matrix */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 bg-slate-200 p-1 rounded-2xl">
+      <div className="gps-module-header">
+        <div className="gps-btn-row bg-slate-200 p-1 rounded-2xl w-full sm:w-auto">
           <button
             onClick={() => setActiveTableMode('structured')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+            className={`gps-btn gps-btn-sm border-transparent ${
               activeTableMode === 'structured'
                 ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-700'
+                : 'bg-transparent text-slate-700 hover:bg-white/60'
             }`}
           >
             1. Day | Time | Teacher Name | Subject
           </button>
           <button
             onClick={() => setActiveTableMode('matrix')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+            className={`gps-btn gps-btn-sm border-transparent ${
               activeTableMode === 'matrix'
                 ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-700'
+                : 'bg-transparent text-slate-700 hover:bg-white/60'
             }`}
           >
             2. Weekly 7-Period Matrix
@@ -339,16 +369,78 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
           <button
             type="button"
             onClick={handleAddStructuredRow}
-            className="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm"
+            className="gps-btn gps-btn-sm bg-sky-700 hover:bg-sky-600 text-white border-sky-700 shadow-sm"
           >
-            <Plus size={14} />
+            <Plus size={16} />
             <span>Add Timetable Row</span>
           </button>
         )}
       </div>
 
-      {/* PRIMARY VIEW: REQUIREMENT 10.E TABLE (Day | Time | Period | Teacher Name | Subject) */}
-      {activeTableMode === 'structured' && (
+      {/* PRIMARY VIEW: REQUIREMENT 10.E TABLE (Day | Time | Period | Teacher Name | Subject) — Supports Grid & List Views */}
+      <datalist id="gps-teaching-staff-list">
+        {teachingStaff.map((t) => (
+          <option key={t.id} value={`${t.name} (${t.designation})`} />
+        ))}
+      </datalist>
+
+      {activeTableMode === 'structured' && viewMode === 'grid' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {structuredRows.map((row, idx) => (
+            <div
+              key={row.id}
+              className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900">
+                  {row.period}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteStructuredRow(row.id)}
+                  className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+                  aria-label="Delete Row"
+                  title="Delete Row"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+              <input
+                type="text"
+                value={row.day}
+                onChange={(e) => handleStructuredRowChange(idx, 'day', e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-black text-slate-900"
+                placeholder="Day"
+              />
+              <input
+                type="text"
+                value={row.time}
+                onChange={(e) => handleStructuredRowChange(idx, 'time', e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-black text-sky-900 bg-sky-50/40"
+                placeholder="Time"
+              />
+              <input
+                type="text"
+                list="gps-teaching-staff-list"
+                value={row.teacherName}
+                onChange={(e) => handleStructuredRowChange(idx, 'teacherName', e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 text-xs font-black text-emerald-900"
+                placeholder="Select Teaching Staff..."
+              />
+              <input
+                type="text"
+                dir="auto"
+                value={row.subject}
+                onChange={(e) => handleStructuredRowChange(idx, 'subject', e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
+                placeholder="Subject"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {activeTableMode === 'structured' && viewMode === 'list' && (
         <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse min-w-[740px]">
@@ -402,6 +494,7 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
                     <td className="p-2 border-r border-slate-200">
                       <input
                         type="text"
+                        list="gps-teaching-staff-list"
                         value={row.teacherName}
                         onChange={(e) =>
                           handleStructuredRowChange(idx, 'teacherName', e.target.value)
@@ -422,10 +515,11 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
                       <button
                         type="button"
                         onClick={() => handleDeleteStructuredRow(row.id)}
-                        className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600"
+                        className="gps-btn-icon mx-auto bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+                        aria-label="Delete Row"
                         title="Delete Row"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={16} />
                       </button>
                     </td>
                   </tr>
@@ -490,6 +584,22 @@ export const TimetableSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
           </div>
         </div>
       )}
+
+      {/* HEAD TEACHER 5-SECOND LONG-PRESS STAMP & SIGNATURE AREA */}
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 flex justify-end overflow-visible">
+        <SignatureStampLongPressZone
+          docKey="school_timetable_head"
+          label="Head Teacher / PSHT Stamp & Sign"
+          className="w-64 pt-8 pb-2 px-4 text-center rounded-2xl border border-dashed border-slate-300 hover:border-emerald-500 transition-colors"
+        >
+          <div className="border-t-2 border-slate-800 pt-1.5 text-xs font-black text-slate-900">
+            Head Teacher / PSHT Signature &amp; Seal
+          </div>
+          <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+            Hold 5s to add Stamp &amp; Signature • GPS Chambai Kohat
+          </div>
+        </SignatureStampLongPressZone>
+      </div>
     </div>
   );
 };

@@ -521,6 +521,17 @@ export const MonoSsrIcon: React.FC<MonoIconProps> = ({ size = 34, className = ''
   </CustomIconWrapper>
 );
 
+export const MonoCameraModuleIcon: React.FC<MonoIconProps> = ({ size = 34, className = '', color = 'currentColor', iconKey = 'camera_module' }) => (
+  <CustomIconWrapper iconKey={iconKey} size={size} className={className}>
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className}>
+      <path d="M22 14L26 9H38L42 14H52C55.3 14 58 16.7 58 20V48C58 51.3 55.3 54 52 54H12C8.7 54 6 51.3 6 48V20C6 16.7 8.7 14 12 14H22Z" stroke={color} strokeWidth="3.2" fill="none" />
+      <circle cx="32" cy="34" r="11" stroke={color} strokeWidth="3.2" />
+      <circle cx="32" cy="34" r="5" fill={color} />
+      <circle cx="48" cy="22" r="2.5" fill={color} />
+    </svg>
+  </CustomIconWrapper>
+);
+
 export const BUILT_IN_ICON_LIBRARY: {
   id: string;
   label: string;
@@ -548,6 +559,7 @@ export const BUILT_IN_ICON_LIBRARY: {
   { id: 'timetable', label: 'Class Timetable Clock', category: 'Schedule', Icon: MonoTimetableIcon },
   { id: 'periods', label: 'Academic Calendar Grid', category: 'Schedule', Icon: MonoPeriodsIcon },
   { id: 'gallery', label: 'School Photo Gallery', category: 'Media', Icon: MonoGalleryIcon },
+  { id: 'camera_module', label: 'Camera Studio (Photo/Video/Scan)', category: 'Media', Icon: MonoCameraModuleIcon },
   { id: 'videos_cam', label: 'Video Camera', category: 'Media', Icon: MonoVideosIcon },
   { id: 'videos', label: 'Multimedia Monitor', category: 'Media', Icon: MonoYoutubeVideosIcon },
   { id: 'office', label: 'Office Briefcase', category: 'Admin', Icon: MonoOfficeDataIcon },

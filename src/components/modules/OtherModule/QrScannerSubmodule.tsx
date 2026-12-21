@@ -24,6 +24,7 @@ import { StorageService } from '../../../services/storage';
 import { getClassMetaByIdOrName, getClassHexColor } from '../../../utils/classColors';
 import { printHtmlDocument } from '../../../services/printAndFileService';
 import { WhatsAppNotificationService } from '../../../services/whatsappNotificationService';
+import { markStudentQrPresent } from '../../../services/attendanceRegisterService';
 
 interface SubmoduleProps {
   onBack: () => void;
@@ -56,10 +57,11 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
   const lastScannedTimeRef = useRef<Record<string, number>>({});
   const fileCaptureInputRef = useRef<HTMLInputElement>(null);
 
-  const today = new Date().toISOString().split('T')[0];
+  const nowDate = new Date();
+  const today = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
 
   const refresh = () => {
-    setStudents(StorageService.getStudents());
+    setStudents(StorageService.getActiveStudents());
     setAttendanceList(StorageService.getAttendance());
   };
 
@@ -79,12 +81,16 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
 
   useEffect(() => {
     refresh();
+    window.addEventListener('gps-students-updated', refresh);
+    window.addEventListener('gps-attendance-updated', refresh);
     const timer = setTimeout(() => {
       requestCameraPermissionAndStart('environment');
     }, 300);
 
     return () => {
       clearTimeout(timer);
+      window.removeEventListener('gps-students-updated', refresh);
+      window.removeEventListener('gps-attendance-updated', refresh);
       if (html5QrCodeRef.current && isScanningRef.current) {
         html5QrCodeRef.current
           .stop()
@@ -142,15 +148,10 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
     lastScannedTimeRef.current[raw] = now;
 
     const query = raw.toLowerCase();
-    const currentStudents = StorageService.getStudents();
-    const matched = currentStudents.find(
-      (s) =>
-        s.admissionNo.toLowerCase() === query ||
-        (s.qrToken || '').toLowerCase() === query ||
-        `gpsc-qr-${s.admissionNo}`.toLowerCase() === query ||
-        s.id.toLowerCase() === query ||
-        s.name.toLowerCase() === query
-    );
+    const currentStudents = StorageService.getActiveStudents();
+    const matched =
+      StorageService.resolveStudentByQrPayload(raw) ||
+      currentStudents.find((s) => s.name.toLowerCase() === query);
 
     const timeStr = new Date().toLocaleTimeString([], {
       hour: '2-digit',
@@ -168,31 +169,22 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
       return;
     }
 
-    const currentAtt = StorageService.getAttendance();
-    const existingClassRecord = currentAtt.find(
-      (a) => a.date === today && a.classId === matched.classId && a.records
+    const qrRes = markStudentQrPresent(
+      matched,
+      today,
+      `QR Code ${scanDirection} scanned (${timeStr})`
     );
-
-    const updatedRecord: AttendanceRecord = existingClassRecord
-      ? {
-          ...existingClassRecord,
-          records: {
-            ...existingClassRecord.records,
-            [matched.id]: 'P',
-          },
-        }
-      : {
-          id: `att-${matched.classId}-${today}`,
-          date: today,
-          classId: matched.classId,
-          studentId: matched.id,
-          status: 'Present',
-          records: {
-            [matched.id]: 'P',
-          },
-        };
-
-    StorageService.saveAttendance(updatedRecord);
+    if (!qrRes.ok) {
+      playBeep('warning');
+      setScanResult({
+        type: 'warning',
+        message: qrRes.error || 'Attendance marking is disabled for this date.',
+        student: matched,
+        time: timeStr,
+        direction: scanDirection,
+      });
+      return;
+    }
     refresh();
 
     // Send automatic Student IN or Student OUT WhatsApp notification
@@ -420,19 +412,20 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
   return (
     <div className="p-3.5 space-y-4 pb-8 animate-fade-in">
       {/* Header */}
-      <div className="bg-gradient-to-r from-emerald-700 to-teal-700 text-white rounded-3xl p-4 shadow-lg flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+      <div className="bg-gradient-to-r from-emerald-700 to-teal-700 text-white rounded-3xl p-4 shadow-lg gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => {
               stopCamera();
               onBack();
             }}
-            className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center"
+            className="gps-btn-icon bg-white/15 hover:bg-white/25 text-white border-white/20"
+            aria-label="Back"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={16} />
           </button>
-          <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-100">
+          <div className="min-w-0">
+            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-100 block">
               GPS Chambai Kohat • QR Scanner + Automatic WhatsApp Parent Alert
             </span>
             <h2 className="text-lg font-black tracking-tight">
@@ -441,45 +434,46 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="gps-btn-toolbar w-full sm:w-auto">
           {/* Scan Mode Toggle: Student IN vs Student OUT */}
-          <div className="flex bg-black/25 p-1 rounded-xl">
+          <div className="flex bg-black/25 p-1 rounded-xl gap-1 flex-wrap">
             <button
               type="button"
               onClick={() => setScanDirection('IN')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition-all ${
+              className={`gps-btn gps-btn-sm border-transparent ${
                 scanDirection === 'IN'
                   ? 'bg-emerald-400 text-slate-950 shadow-xs'
-                  : 'text-white/90 hover:text-white'
+                  : 'bg-transparent text-white/90 hover:text-white'
               }`}
             >
-              <LogIn size={12} />
+              <LogIn size={14} />
               <span>Scan IN (Arrived)</span>
             </button>
             <button
               type="button"
               onClick={() => setScanDirection('OUT')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition-all ${
+              className={`gps-btn gps-btn-sm border-transparent ${
                 scanDirection === 'OUT'
                   ? 'bg-amber-400 text-slate-950 shadow-xs'
-                  : 'text-white/90 hover:text-white'
+                  : 'bg-transparent text-white/90 hover:text-white'
               }`}
             >
-              <LogOut size={12} />
+              <LogOut size={14} />
               <span>Scan OUT (Left)</span>
             </button>
           </div>
 
           <button
             onClick={() => setSoundEnabled((prev) => !prev)}
-            className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white"
+            className="gps-btn-icon bg-white/15 hover:bg-white/25 text-white border-white/20"
             title={soundEnabled ? 'Sound Beep ON' : 'Sound Muted'}
+            aria-label={soundEnabled ? 'Mute sound' : 'Unmute sound'}
           >
             {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
           </button>
           <button
             onClick={handlePrintTodayQrAttendance}
-            className="px-3 py-2 rounded-xl bg-white text-emerald-900 text-xs font-black flex items-center gap-1.5 shadow-md"
+            className="gps-btn gps-btn-sm bg-white text-emerald-900 border-white/80 hover:bg-emerald-50 shadow-md"
           >
             <Printer size={14} />
             <span>Print ({presentStudentsToday.length})</span>
@@ -513,14 +507,14 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="gps-btn-toolbar w-full sm:w-auto">
             {isCameraActive && (
               <button
                 type="button"
                 onClick={handleSwitchCamera}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-black flex items-center gap-1 border border-slate-700"
+                className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-white border-slate-700"
               >
-                <RefreshCw size={12} />
+                <RefreshCw size={14} />
                 <span>Switch Cam</span>
               </button>
             )}
@@ -531,13 +525,13 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
                 isCameraActive ? stopCamera() : requestCameraPermissionAndStart()
               }
               disabled={isStartingCamera}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md ${
+              className={`gps-btn gps-btn-sm shadow-md ${
                 isCameraActive
-                  ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-emerald-400'
               }`}
             >
-              {isCameraActive ? <CameraOff size={14} /> : <Camera size={14} />}
+              {isCameraActive ? <CameraOff size={15} /> : <Camera size={15} />}
               <span>
                 {isStartingCamera
                   ? 'Starting...'
@@ -550,9 +544,9 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
             <button
               type="button"
               onClick={() => fileCaptureInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md"
+              className="gps-btn gps-btn-sm bg-sky-600 hover:bg-sky-500 text-white border-sky-500 shadow-md"
             >
-              <ImageIcon size={14} />
+              <ImageIcon size={15} />
               <span>Capture Card Photo</span>
             </button>
           </div>
@@ -576,25 +570,25 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
                   <strong>Student {scanDirection}</strong> WhatsApp notification to the parent.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="gps-btn-row w-full">
                 <button
                   type="button"
                   onClick={() => requestCameraPermissionAndStart()}
                   disabled={isStartingCamera}
-                  className="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-2 shadow-lg active:scale-95 transition-all"
+                  className="gps-btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-emerald-400 shadow-lg"
                 >
                   <Camera size={16} />
                   <span>
-                    {isStartingCamera ? 'Opening Camera...' : 'Allow Camera & Start Live Scanning'}
+                    {isStartingCamera ? 'Opening Camera...' : 'Allow Camera & Scan'}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => fileCaptureInputRef.current?.click()}
-                  className="px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg active:scale-95 transition-all"
+                  className="gps-btn bg-sky-600 hover:bg-sky-500 text-white border-sky-500 shadow-lg"
                 >
-                  <ImageIcon size={15} />
-                  <span>Scan via Camera Photo</span>
+                  <ImageIcon size={16} />
+                  <span>Scan via Photo</span>
                 </button>
               </div>
             </div>
@@ -614,9 +608,9 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
             e.preventDefault();
             markStudentPresentByQr(scanInput);
           }}
-          className="flex gap-2"
+          className="flex flex-col sm:flex-row gap-2"
         >
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search
               size={15}
               className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
@@ -631,7 +625,7 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shrink-0"
+            className="gps-btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-emerald-400 shrink-0"
           >
             Mark {scanDirection}
           </button>
@@ -651,11 +645,17 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
         >
           <div className="flex items-center gap-3 min-w-0">
             {scanResult.student ? (
-              <img
-                src={scanResult.student.photoUrl || scanResult.student.avatarUrl}
-                alt={scanResult.student.name}
-                className="w-12 h-12 rounded-full object-cover border-2 border-emerald-600 shrink-0 bg-white"
-              />
+              (scanResult.student.photoUrl || scanResult.student.avatarUrl)?.trim() ? (
+                <img
+                  src={scanResult.student.photoUrl || scanResult.student.avatarUrl}
+                  alt={scanResult.student.name}
+                  className="w-12 h-12 rounded-full object-cover border-2 border-emerald-600 shrink-0 bg-white"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-full border-2 border-emerald-600 shrink-0 bg-emerald-100 text-emerald-800 flex items-center justify-center font-black text-base">
+                  {(scanResult.student.name || 'S').slice(0, 1).toUpperCase()}
+                </div>
+              )
             ) : scanResult.type === 'error' ? (
               <AlertTriangle size={22} className="text-rose-600 shrink-0" />
             ) : (
@@ -678,7 +678,7 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="gps-btn-toolbar shrink-0">
             {scanResult.student && (
               <button
                 onClick={() =>
@@ -688,9 +688,9 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
                     openManualWhatsAppWindow: true,
                   })
                 }
-                className="px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                className="gps-btn gps-btn-sm bg-green-600 hover:bg-green-500 text-white border-green-500 shadow-xs"
               >
-                <MessageCircle size={13} />
+                <MessageCircle size={14} />
                 <span>Send via WhatsApp (wa.me)</span>
               </button>
             )}
@@ -732,11 +732,17 @@ export const QrScannerSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang }) =
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src={st.photoUrl || st.avatarUrl}
-                    alt={st.name}
-                    className="w-10 h-10 rounded-full object-cover border border-slate-300 shrink-0 bg-white"
-                  />
+                  {(st.photoUrl || st.avatarUrl)?.trim() ? (
+                    <img
+                      src={st.photoUrl || st.avatarUrl}
+                      alt={st.name}
+                      className="w-10 h-10 rounded-full object-cover border border-slate-300 shrink-0 bg-white"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full border border-slate-300 shrink-0 bg-slate-200 text-slate-700 flex items-center justify-center font-black text-xs">
+                      {(st.name || 'S').slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900 truncate">
                       {st.name}

@@ -1,0 +1,40 @@
+{
+  "schema": "gps-chambai-typography-config-v2",
+  "appVersion": "1.1.3",
+  "globalSlots": [
+    "defaultApp",
+    "urdu",
+    "english",
+    "heading",
+    "body",
+    "button",
+    "navigation",
+    "table"
+  ],
+  "cssVariables": [
+    "--app-font-family",
+    "--urdu-font-family",
+    "--english-font-family",
+    "--heading-font-family",
+    "--body-font-family",
+    "--button-font-family",
+    "--nav-font-family",
+    "--table-font-family"
+  ],
+  "persistenceKeys": [
+    "gps_chambai_typography_state_v2",
+    "gps_chambai_font_prefs_v1",
+    "gps_chambai_customization"
+  ],
+  "global": {
+    "defaultApp": {},
+    "urdu": {},
+    "english": {},
+    "heading": {},
+    "body": {},
+    "button": {},
+    "navigation": {},
+    "table": {}
+  },
+  "modules": {}
+}

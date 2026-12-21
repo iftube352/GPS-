@@ -16,12 +16,30 @@
     <meta name="apple-mobile-web-app-title" content="GPS Chambai" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.cdnfonts.com/css/jameel-noori-nastaleeq" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('gps_chambai_theme_mode_v1');
+          var mode = saved === 'night' || saved === 'day' ? saved : null;
+          if (!mode) {
+            var rawCust = localStorage.getItem('gps_chambai_customization');
+            if (rawCust) {
+              var parsed = JSON.parse(rawCust);
+              if (parsed && parsed.themeMode === 'dark') mode = 'night';
+            }
+          }
+          if (!mode && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            mode = 'night';
+          }
+          var isNight = mode === 'night';
+          document.documentElement.classList.toggle('dark', isNight);
+          document.documentElement.setAttribute('data-theme', isNight ? 'night' : 'day');
+          document.documentElement.style.colorScheme = isNight ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-100 text-slate-900 selection:bg-emerald-500 selection:text-white antialiased">
+  <body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-emerald-500 selection:text-white antialiased transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

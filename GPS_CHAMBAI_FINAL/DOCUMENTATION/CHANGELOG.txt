@@ -1,0 +1,52 @@
+================================================================================
+GPS CHAMBAI KOHAT - RELEASE CHANGELOG
+================================================================================
+
+v1.0.8 (versionCode 19 - Complete Home Screen Redesign) - 2026-11-25
+----------------------------------------------------------------------------
+* Complete reference-matched Home Screen redesign: 10 vibrant gradient rounded
+  module cards with free-floating 3D glossy icons, crisp white RTL Urdu titles
+  top-right, crisp white LTR English titles bottom-left, translucent wave and
+  sparkle accents, and gold-bordered School Building Banner.
+* Positioned all 4 Education Portal linkable buttons (iEMIS, HRIS, SBA Portal,
+  KPESED) in a single responsive horizontal row immediately above the module
+  cards with mobile-friendly touch targets and zero overlap.
+* Preserved bottom 4 colored control buttons, navibar001 bottom navigation bar
+  with 5-second auto-hide 5 dots, Grid/List views, Customize & Custom Font
+  Upload, all 26 modules, and all existing database records.
+* Preserved previous v1.0.7 release APKs intact without overwriting.
+
+v1.6.0 (versionCode 16 - Production Native Android Release) - 2026-11-25
+----------------------------------------------------------------------------
+* Converted application into a standalone production Android release package
+  (`GPSChambai-Release.apk`) under `/GPS_CHAMBAI_FINAL/APK/`.
+* Removed development-only preview components (`AndroidApkModal`,
+  `ApkBuildDownloadPanel`, `BuildApkModal`) and disabled desktop preview viewport
+  switchers and simulated device bezels on native Android devices.
+* Hardened `AndroidManifest.xml` (`android:usesCleartextTraffic="false"`,
+  `android:debuggable="false"`, `android:hardwareAccelerated="true"`, full backup
+  extraction rules).
+* Upgraded `MainActivity.kt` with full standalone `WebViewAssetLoader`,
+  `@JavascriptInterface` `AndroidBridge`, native Android `PrintManager` A4 PDF
+  adapter, `onShowFileChooser` file/photo picker, and hardware back navigation.
+* Added non-destructive Room SQLite migration (`MIGRATION_1_2`) in `AppDatabase.kt`
+  to guarantee 100% data safety across upgrades.
+* Created Windows direct USB installation suite (`USB-Install.bat`,
+  `USB-Uninstall.bat`, and `adb/Setup-Portable-ADB.ps1`) with automatic device
+  detection, RSA authorization guidance, and `-r` data-preserving installation.
+* Packaged clean buildable source tree in `/GPS_CHAMBAI_FINAL/SOURCE_PROJECT/`.
+
+v1.5.0 - v1.5.9 (Builds 010 - 015)
+----------------------------------
+* Added GPS Chambai Internal Storage Folder Explorer with 60+ class-wise folders.
+* Added School Situational Report (SSR), PTC Fund Cash Book, 1st & 2nd Semester
+  Exam Registers, School Leaving Certificates (SLC), and Struck-Off Register.
+* Added Bilingual English & Urdu RTL typography and A4 Official Print Preview.
+
+v1.0.0 - v1.4.0 (Builds 001 - 009)
+----------------------------------
+* Initial release of GPS Chambai School Management System for Government Primary
+  School Chambai Kohat (KP Elementary & Secondary Education Department).
+* Core modules: Classes, Student Admission, Staff Directory, Books & Guides,
+  Educational Videos, Attendance, Timetable, Exam Results, and Lesson Plans.
+================================================================================

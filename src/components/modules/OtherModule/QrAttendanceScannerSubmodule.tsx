@@ -21,9 +21,11 @@ import {
   ScanLine,
   HelpCircle
 } from 'lucide-react';
-import { Student, SchoolClass, Language, AttendanceRecord } from '../../../types';
+import { Student, SchoolClass, Language } from '../../../types';
 import { translations } from '../../../i18n/translations';
 import { StorageService } from '../../../services/storage';
+import { markStudentQrPresent } from '../../../services/attendanceRegisterService';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface QrAttendanceScannerSubmoduleProps {
   onBack: () => void;
@@ -45,8 +47,8 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
   currentLang
 }) => {
   const t = translations[currentLang];
-  const classes = StorageService.getClasses();
-  const students = StorageService.getStudents();
+  const [classes] = useState<SchoolClass[]>(() => StorageService.getClasses());
+  const [students, setStudents] = useState<Student[]>(() => StorageService.getActiveStudents());
 
   // State
   const [selectedClassId, setSelectedClassId] = useState<string>('all');
@@ -68,10 +70,18 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
   const lastScannedTimeRef = useRef<{ [key: string]: number }>({});
   const toastTimeoutRef = useRef<any>(null);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = DateFormatter.todayIso();
+
+  // Keep active students in sync
+  useEffect(() => {
+    const syncStudents = () => setStudents(StorageService.getActiveStudents());
+    window.addEventListener('gps-students-updated', syncStudents);
+    return () => window.removeEventListener('gps-students-updated', syncStudents);
+  }, []);
 
   // Load existing records for today
   useEffect(() => {
+    const activeSts = StorageService.getActiveStudents();
     const todayAttendance = StorageService.getAttendance().filter(a => a.date === todayStr && a.status === 'Present');
     const scanned: Array<{
       student: Student;
@@ -81,7 +91,7 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
     }> = [];
 
     todayAttendance.forEach(a => {
-      const st = students.find(s => s.id === a.studentId);
+      const st = activeSts.find(s => s.id === a.studentId);
       if (st) {
         const cls = classes.find(c => c.id === st.classId);
         scanned.push({
@@ -94,7 +104,7 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
     });
 
     setTodayScannedList(scanned);
-  }, []);
+  }, [students]);
 
   // Play audio chime
   const playSoundChime = (type: 'success' | 'warning' | 'error') => {
@@ -156,12 +166,8 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
     }
     lastScannedTimeRef.current[cleanCode] = now;
 
-    // Search for student
-    const matchedStudent = students.find(s => 
-      s.admissionNo.toLowerCase() === cleanCode.toLowerCase() ||
-      s.id.toLowerCase() === cleanCode.toLowerCase() ||
-      (s.bFormNo && s.bFormNo === cleanCode)
-    );
+    // Search for student using centralized secure QR payload resolver (never matches CNIC)
+    const matchedStudent = StorageService.resolveStudentByQrPayload(cleanCode);
 
     const currentTimeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -193,13 +199,26 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
       return;
     }
 
-    // Check existing attendance today
-    const attendanceRecords = StorageService.getAttendance();
-    const alreadyMarked = attendanceRecords.some(
-      a => a.studentId === matchedStudent.id && a.date === todayStr && a.status === 'Present'
+    const qrRes = markStudentQrPresent(
+      matchedStudent,
+      todayStr,
+      `QR Code scanned via Camera (${currentTimeStr})`
     );
 
-    if (alreadyMarked) {
+    if (!qrRes.ok) {
+      triggerToast({
+        id: `blocked-${now}`,
+        type: 'warning',
+        title: qrRes.error || 'Marking Disabled',
+        subtitle: `${matchedStudent.name} (${matchedStudent.admissionNo}) — ${qrRes.error || 'Sunday/Holiday'}`,
+        student: matchedStudent,
+        schoolClass,
+        timestamp: currentTimeStr
+      });
+      return;
+    }
+
+    if (qrRes.alreadyMarked) {
       triggerToast({
         id: `already-${now}`,
         type: 'warning',
@@ -211,18 +230,6 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
       });
       return;
     }
-
-    // Save as Present in Database!
-    const newRecord: AttendanceRecord = {
-      id: `att-${matchedStudent.id}-${todayStr}`,
-      studentId: matchedStudent.id,
-      classId: matchedStudent.classId,
-      date: todayStr,
-      status: 'Present',
-      notes: `QR Code scanned via Camera (${currentTimeStr})`
-    };
-
-    StorageService.saveAttendanceRecord(newRecord);
 
     // Update Scanned List
     setTodayScannedList(prev => [
@@ -430,17 +437,18 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex items-center gap-3">
+      <div className="gps-module-header bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+            className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+            aria-label="Back"
           >
-            <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+            <ArrowLeft size={16} className="rtl:rotate-180" />
           </button>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xl font-bold text-slate-900 leading-tight flex items-center gap-2">
-              <QrCode className="w-5 h-5 text-emerald-700" />
+              <QrCode className="w-5 h-5 text-emerald-700 shrink-0" />
               <span>{t.subQrScanner}</span>
             </h2>
             <p className="text-xs text-slate-500">
@@ -449,31 +457,31 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="gps-btn-toolbar w-full sm:w-auto">
           {/* Sound Toggle */}
           <button
             onClick={() => setSoundEnabled(prev => !prev)}
-            className={`p-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`gps-btn gps-btn-sm ${
               soundEnabled 
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
                 : 'bg-slate-100 text-slate-500 border-slate-200'
             }`}
             title={soundEnabled ? 'Audio chime enabled' : 'Muted'}
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-700" /> : <VolumeX className="w-4 h-4" />}
-            <span className="hidden sm:inline">{soundEnabled ? 'Chime ON' : 'Chime Muted'}</span>
+            {soundEnabled ? <Volume2 size={15} className="text-emerald-700" /> : <VolumeX size={15} />}
+            <span>{soundEnabled ? 'Chime ON' : 'Chime Muted'}</span>
           </button>
 
           {/* Camera On / Off Button */}
           <button
             onClick={toggleCamera}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all ${
+            className={`gps-btn gps-btn-sm shadow-sm ${
               isCameraActive
-                ? 'bg-red-600 hover:bg-red-700 text-white'
-                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                ? 'bg-red-600 hover:bg-red-700 text-white border-red-600'
+                : 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700'
             }`}
           >
-            {isCameraActive ? <CameraOff className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
+            {isCameraActive ? <CameraOff size={15} /> : <Camera size={15} />}
             <span>{isCameraActive ? 'Stop Camera' : 'Start Camera Scan'}</span>
           </button>
         </div>
@@ -542,9 +550,9 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
                   </p>
                   <button
                     onClick={startCamera}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow-lg shadow-emerald-700/30 flex items-center gap-2 transition-all mt-2"
+                    className="gps-btn bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-lg shadow-emerald-700/30 mt-2"
                   >
-                    <Camera className="w-4 h-4" />
+                    <Camera size={16} />
                     <span>Activate Device Camera</span>
                   </button>
                 </div>
@@ -591,7 +599,7 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
               <span className="text-[11px] text-slate-500">e.g. GPS-2026-001</span>
             </div>
 
-            <form onSubmit={handleManualSubmit} className="flex gap-2">
+            <form onSubmit={handleManualSubmit} className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={manualAdmissionNo}
@@ -601,7 +609,7 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
               />
               <button
                 type="submit"
-                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0"
+                className="gps-btn bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 shadow-xs shrink-0"
               >
                 Mark Present
               </button>
@@ -610,7 +618,7 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
 
           {/* Quick Test Simulator for Testing without physical cards */}
           <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-200 shadow-sm space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
               <span className="font-bold text-emerald-900 flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-emerald-700" />
                 <span>Quick Test Scanner (1-Click QR Simulate):</span>
@@ -618,12 +626,12 @@ export const QrAttendanceScannerSubmodule: React.FC<QrAttendanceScannerSubmodule
               <span className="text-[11px] text-emerald-700">Click any student to scan</span>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="gps-btn-grid-compact">
               {students.slice(0, 8).map(st => (
                 <button
                   key={st.id}
                   onClick={() => handleProcessScan(st.admissionNo)}
-                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-900 text-[11px] font-mono transition-colors shadow-2xs"
+                  className="gps-btn gps-btn-sm gps-btn-full bg-white hover:bg-emerald-600 hover:text-white border-emerald-300 text-emerald-900 font-mono shadow-2xs"
                   title={`Simulate scan for ${st.name}`}
                 >
                   {st.admissionNo} ({st.name.split(' ')[0]})

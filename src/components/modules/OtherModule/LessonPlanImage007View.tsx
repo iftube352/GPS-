@@ -27,6 +27,7 @@ import {
   exportAndSaveRealPdf,
   exportAndSaveWordDoc,
 } from '../../../services/printAndFileService';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 interface LessonPlanImage007ViewProps {
   plan: LessonPlanItem;
@@ -43,7 +44,7 @@ export function generateImage007PrintHtml(plan: LessonPlanItem): string {
   const teacher = plan.teacherName || 'Muhammad Ismail (PSHT)';
   const subject = plan.subject || 'General Science';
   const topic = plan.topic || 'Solar System & Planets';
-  const date = plan.date || new Date().toISOString().split('T')[0];
+  const date = DateFormatter.format(plan.date || DateFormatter.todayIso());
   const duration = plan.duration || '40 Minutes';
 
   const knowledge =
@@ -559,7 +560,7 @@ export const LessonPlanImage007View: React.FC<LessonPlanImage007ViewProps> = ({
   const teacher = plan.teacherName || 'Muhammad Ismail (PSHT)';
   const subject = plan.subject || 'General Science';
   const topic = plan.topic || 'Solar System & Planets';
-  const date = plan.date || new Date().toISOString().split('T')[0];
+  const date = DateFormatter.format(plan.date || DateFormatter.todayIso());
   const duration = plan.duration || '40 Minutes';
 
   const knowledge =
@@ -681,14 +682,14 @@ export const LessonPlanImage007View: React.FC<LessonPlanImage007ViewProps> = ({
   return (
     <div className="space-y-4 pb-12 animate-fade-in max-w-4xl mx-auto">
       {/* Top Action Bar */}
-      <div className="bg-slate-900 text-white rounded-2xl p-3 px-4 flex flex-wrap items-center justify-between gap-2 shadow-md">
-        <div className="flex items-center gap-2">
+      <div className="bg-slate-900 text-white rounded-2xl p-3 px-4 gps-module-header shadow-md">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
           {onBack && (
             <button
               onClick={onBack}
-              className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center gap-1 text-xs font-bold transition-all"
+              className="gps-btn gps-btn-sm bg-white/10 hover:bg-white/20 text-white border-white/15"
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size={15} />
               <span>Back</span>
             </button>
           )}
@@ -700,11 +701,11 @@ export const LessonPlanImage007View: React.FC<LessonPlanImage007ViewProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="gps-btn-toolbar w-full sm:w-auto">
           {onEdit && (
             <button
               onClick={() => onEdit(plan)}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 border border-slate-700 transition-all"
+              className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-white border-slate-700"
             >
               <Edit3 size={14} className="text-amber-400" />
               <span>Edit Details</span>
@@ -712,28 +713,28 @@ export const LessonPlanImage007View: React.FC<LessonPlanImage007ViewProps> = ({
           )}
           <button
             onClick={handlePrint}
-            className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-sky-600 hover:bg-sky-500 text-white border-sky-500 shadow-md"
           >
             <Eye size={14} />
             <span>Print Preview</span>
           </button>
           <button
             onClick={handleDirectPrint}
-            className="px-3 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-white text-slate-900 hover:bg-slate-100 border-white shadow-md"
           >
             <Printer size={14} />
             <span>Direct Print</span>
           </button>
           <button
             onClick={handleSavePdf}
-            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-md"
           >
             <Download size={14} />
             <span>Save PDF</span>
           </button>
           <button
             onClick={handleSaveDoc}
-            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+            className="gps-btn gps-btn-sm bg-blue-600 hover:bg-blue-500 text-white border-blue-500 shadow-md"
           >
             <FileText size={14} />
             <span>Save DOC</span>

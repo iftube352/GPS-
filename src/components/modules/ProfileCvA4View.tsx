@@ -40,15 +40,14 @@ import {
   shareDocumentOrFile,
 } from '../../services/printAndFileService';
 import { StorageFolderService } from '../../services/storageFolderService';
+import { DateFormatter } from '../../utils/dateFormatter';
 
 interface ProfileCvA4ViewProps {
   onPhotoUpdated?: (newPhotoDataUrl: string) => void;
-  onOpenStoragePicker?: (cb: (dataUrl: string) => void) => void;
 }
 
 export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
   onPhotoUpdated,
-  onOpenStoragePicker,
 }) => {
   const [cvData, setCvData] = useState<HirsCvData>(() => {
     const stored = StorageService.getHirsCv();
@@ -260,8 +259,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
             <div style="font-weight:900;color:#ef7f1a;font-size:12px;margin-bottom:4px;text-transform:uppercase;">Basic Information</div>
             <table style="width:100%;border-collapse:collapse;font-size:10.5px;">
               <tr>
-                <td style="padding:2px 4px;"><b>Date of Birth :</b> ${data.dob}</td>
-                <td style="padding:2px 4px;" colspan="2"><b>Date of Entry into Govt. Service:</b> ${data.dateOfEntry}</td>
+                <td style="padding:2px 4px;"><b>Date of Birth :</b> ${DateFormatter.format(data.dob)}</td>
+                <td style="padding:2px 4px;" colspan="2"><b>Date of Entry into Govt. Service:</b> ${DateFormatter.format(data.dateOfEntry)}</td>
               </tr>
               <tr>
                 <td style="padding:2px 4px;"><b>Mobile #:</b> ${data.mobileBasic}</td>
@@ -351,8 +350,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
             <table style="width:100%;border-collapse:collapse;font-size:10px;" border="1">
               <tr><td style="padding:2.5px 5px;font-weight:800;width:28%;">Office / School</td><td style="padding:2.5px 5px;font-weight:700;">${post1.officeSchool}</td><td style="padding:2.5px 5px;font-weight:700;">${post2.officeSchool}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Designation</td><td style="padding:2.5px 5px;">${post1.designation}</td><td style="padding:2.5px 5px;">${post2.designation}</td></tr>
-              <tr><td style="padding:2.5px 5px;font-weight:800;">From Date</td><td style="padding:2.5px 5px;">${post1.fromDate}</td><td style="padding:2.5px 5px;">${post2.fromDate}</td></tr>
-              <tr><td style="padding:2.5px 5px;font-weight:800;">To Date</td><td style="padding:2.5px 5px;">${post1.toDate}</td><td style="padding:2.5px 5px;">${post2.toDate}</td></tr>
+              <tr><td style="padding:2.5px 5px;font-weight:800;">From Date</td><td style="padding:2.5px 5px;">${DateFormatter.format(post1.fromDate)}</td><td style="padding:2.5px 5px;">${DateFormatter.format(post2.fromDate)}</td></tr>
+              <tr><td style="padding:2.5px 5px;font-weight:800;">To Date</td><td style="padding:2.5px 5px;">${DateFormatter.format(post1.toDate)}</td><td style="padding:2.5px 5px;">${DateFormatter.format(post2.toDate)}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Status</td><td style="padding:2.5px 5px;">${post1.status}</td><td style="padding:2.5px 5px;">${post2.status}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Placement Type</td><td style="padding:2.5px 5px;">${post1.placementType}</td><td style="padding:2.5px 5px;">${post2.placementType}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Posting Type</td><td style="padding:2.5px 5px;">${post1.postingType}</td><td style="padding:2.5px 5px;">${post2.postingType}</td></tr>
@@ -365,8 +364,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
             <div style="font-weight:900;color:#6c1d82;font-size:12px;margin-bottom:4px;text-transform:uppercase;">BPS - Job Type</div>
             <table style="width:100%;border-collapse:collapse;font-size:10px;" border="1">
               <tr><td style="padding:2.5px 5px;font-weight:800;">BPS :</td><td style="padding:2.5px 5px;">${bps1.bps}</td><td style="padding:2.5px 5px;font-weight:800;">Job Type :</td><td style="padding:2.5px 5px;">${bps2.jobType || 'Regular'}</td></tr>
-              <tr><td style="padding:2.5px 5px;font-weight:800;">From Date :</td><td style="padding:2.5px 5px;">${bps1.fromDate}</td><td style="padding:2.5px 5px;font-weight:800;">From Date :</td><td style="padding:2.5px 5px;">${bps2.fromDate}</td></tr>
-              <tr><td style="padding:2.5px 5px;font-weight:800;">To Date :</td><td style="padding:2.5px 5px;">${bps1.toDate}</td><td style="padding:2.5px 5px;font-weight:800;">To Date :</td><td style="padding:2.5px 5px;">${bps2.toDate}</td></tr>
+              <tr><td style="padding:2.5px 5px;font-weight:800;">From Date :</td><td style="padding:2.5px 5px;">${DateFormatter.format(bps1.fromDate)}</td><td style="padding:2.5px 5px;font-weight:800;">From Date :</td><td style="padding:2.5px 5px;">${DateFormatter.format(bps2.fromDate)}</td></tr>
+              <tr><td style="padding:2.5px 5px;font-weight:800;">To Date :</td><td style="padding:2.5px 5px;">${DateFormatter.format(bps1.toDate)}</td><td style="padding:2.5px 5px;font-weight:800;">To Date :</td><td style="padding:2.5px 5px;">${DateFormatter.format(bps2.toDate)}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Status :</td><td style="padding:2.5px 5px;">${bps1.status}</td><td style="padding:2.5px 5px;font-weight:800;">Status :</td><td style="padding:2.5px 5px;">${bps2.status}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Remarks :</td><td style="padding:2.5px 5px;">${bps1.remarks}</td><td style="padding:2.5px 5px;font-weight:800;">Remarks :</td><td style="padding:2.5px 5px;">${bps2.remarks}</td></tr>
               <tr><td style="padding:2.5px 5px;font-weight:800;">Notification :</td><td style="padding:2.5px 5px;">${bps1.notification}</td><td style="padding:2.5px 5px;font-weight:800;">Notification :</td><td style="padding:2.5px 5px;">${bps2.notification}</td></tr>
@@ -380,8 +379,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
               <tr><td style="padding:2px 4px;font-weight:800;width:30%;">Cadre Group :</td><td style="padding:2px 4px;">${data.cadreTeaching}</td></tr>
               <tr><td style="padding:2px 4px;font-weight:800;">Designation :</td><td style="padding:2px 4px;">${data.cadreDesignation}</td></tr>
               <tr><td style="padding:2px 4px;font-weight:800;">BPS :</td><td style="padding:2px 4px;">${data.cadreBps}</td></tr>
-              <tr><td style="padding:2px 4px;font-weight:800;">From Date :</td><td style="padding:2px 4px;">${data.cadreFromDate}</td></tr>
-              <tr><td style="padding:2px 4px;font-weight:800;">To Date :</td><td style="padding:2px 4px;">${data.cadreToDate}</td></tr>
+              <tr><td style="padding:2px 4px;font-weight:800;">From Date :</td><td style="padding:2px 4px;">${DateFormatter.format(data.cadreFromDate)}</td></tr>
+              <tr><td style="padding:2px 4px;font-weight:800;">To Date :</td><td style="padding:2px 4px;">${DateFormatter.format(data.cadreToDate)}</td></tr>
               <tr><td style="padding:2px 4px;font-weight:800;">States :</td><td style="padding:2px 4px;">${data.cadreStates}</td></tr>
               <tr><td style="padding:2px 4px;font-weight:800;">Seniority Number :</td><td style="padding:2px 4px;">${data.cadreSeniorityNo}</td></tr>
             </table>
@@ -595,7 +594,7 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
       <input
         ref={portraitInputRef}
         type="file"
-        accept="image/*"
+        accept="*/*"
         onChange={handleFallbackFileInput}
         className="hidden"
       />
@@ -628,19 +627,20 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
         </div>
 
         {/* Zoom Controls */}
-        <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl border border-slate-700">
+        <div className="gps-icon-bar bg-slate-800 p-1 rounded-xl border border-slate-700">
           <button
             type="button"
             onClick={() => setZoomMultiplier((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
-            className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-200 transition-colors"
+            className="gps-btn-icon !w-9 !h-9 hover:bg-slate-700 text-slate-200"
             title="Zoom Out"
+            aria-label="Zoom Out"
           >
-            <ZoomOut size={14} />
+            <ZoomOut size={16} />
           </button>
           <button
             type="button"
             onClick={() => setZoomMultiplier(1)}
-            className="px-2 py-1 rounded-lg hover:bg-slate-700 text-[10px] font-black text-emerald-400"
+            className="gps-btn gps-btn-sm hover:bg-slate-700 text-emerald-400 bg-transparent"
             title="Fit A4 to Screen"
           >
             FIT A4
@@ -648,18 +648,20 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
           <button
             type="button"
             onClick={() => setZoomMultiplier((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))}
-            className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-200 transition-colors"
+            className="gps-btn-icon !w-9 !h-9 hover:bg-slate-700 text-slate-200"
             title="Zoom In"
+            aria-label="Zoom In"
           >
-            <ZoomIn size={14} />
+            <ZoomIn size={16} />
           </button>
           <button
             type="button"
             onClick={handlePrintA4}
-            className="p-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white ml-1"
+            className="gps-btn-icon !w-9 !h-9 bg-emerald-700 hover:bg-emerald-600 text-white"
             title="Print / Full A4 View"
+            aria-label="Print Full A4"
           >
-            <Maximize2 size={14} />
+            <Maximize2 size={16} />
           </button>
         </div>
       </div>
@@ -910,13 +912,13 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                   <div className="flex items-center justify-between border-b border-slate-200 pb-1">
                     <div>
                       <span className="font-bold text-slate-600">Date of Birth : </span>
-                      <span className="font-black text-slate-900">{activeCv.dob}</span>
+                      <span className="font-black text-slate-900">{DateFormatter.format(activeCv.dob)}</span>
                     </div>
                     <div>
                       <span className="font-bold text-slate-600">
                         Date of Entry into Govt. Service:{' '}
                       </span>
-                      <span className="font-black text-slate-900">{activeCv.dateOfEntry}</span>
+                      <span className="font-black text-slate-900">{DateFormatter.format(activeCv.dateOfEntry)}</span>
                     </div>
                   </div>
 
@@ -1055,8 +1057,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                       {[
                         { label: 'Office / School', v1: post1.officeSchool, v2: post2.officeSchool },
                         { label: 'Designation', v1: post1.designation, v2: post2.designation },
-                        { label: 'From Date', v1: post1.fromDate, v2: post2.fromDate },
-                        { label: 'To Date', v1: post1.toDate, v2: post2.toDate },
+                        { label: 'From Date', v1: DateFormatter.format(post1.fromDate), v2: DateFormatter.format(post2.fromDate) },
+                        { label: 'To Date', v1: DateFormatter.format(post1.toDate), v2: DateFormatter.format(post2.toDate) },
                         { label: 'Status', v1: post1.status, v2: post2.status },
                         { label: 'Placement Type', v1: post1.placementType, v2: post2.placementType },
                         { label: 'Posting Type', v1: post1.postingType, v2: post2.postingType },
@@ -1098,19 +1100,19 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                       </tr>
                       <tr>
                         <td className="py-[2.5px] font-bold text-slate-600">From Date :</td>
-                        <td className="py-[2.5px] font-black text-slate-900">{bps1.fromDate}</td>
+                        <td className="py-[2.5px] font-black text-slate-900">{DateFormatter.format(bps1.fromDate)}</td>
                         <td className="py-[2.5px] font-bold text-slate-600 border-l border-slate-200 pl-2">
                           From Date :
                         </td>
-                        <td className="py-[2.5px] font-black text-slate-900">{bps2.fromDate}</td>
+                        <td className="py-[2.5px] font-black text-slate-900">{DateFormatter.format(bps2.fromDate)}</td>
                       </tr>
                       <tr>
                         <td className="py-[2.5px] font-bold text-slate-600">To Date :</td>
-                        <td className="py-[2.5px] font-black text-slate-900">{bps1.toDate}</td>
+                        <td className="py-[2.5px] font-black text-slate-900">{DateFormatter.format(bps1.toDate)}</td>
                         <td className="py-[2.5px] font-bold text-slate-600 border-l border-slate-200 pl-2">
                           To Date :
                         </td>
-                        <td className="py-[2.5px] font-black text-slate-900">{bps2.toDate}</td>
+                        <td className="py-[2.5px] font-black text-slate-900">{DateFormatter.format(bps2.toDate)}</td>
                       </tr>
                       <tr>
                         <td className="py-[2.5px] font-bold text-slate-600">Status :</td>
@@ -1154,8 +1156,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                         { k: 'Cadre Group :', v: activeCv.cadreTeaching },
                         { k: 'Designation :', v: activeCv.cadreDesignation },
                         { k: 'BPS :', v: activeCv.cadreBps },
-                        { k: 'From Date :', v: activeCv.cadreFromDate },
-                        { k: 'To Date :', v: activeCv.cadreToDate },
+                        { k: 'From Date :', v: DateFormatter.format(activeCv.cadreFromDate) },
+                        { k: 'To Date :', v: DateFormatter.format(activeCv.cadreToDate) },
                         { k: 'States :', v: activeCv.cadreStates },
                         { k: 'Seniority Number :', v: activeCv.cadreSeniorityNo },
                       ].map((row) => (
@@ -1259,12 +1261,12 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
 
       {/* ================= PART 1.3 — CV BOTTOM ACTION BUTTONS (EDIT, SAVE, EXPORT) ================= */}
       <div className="bg-white rounded-3xl p-3.5 border-2 border-slate-200 shadow-md">
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {/* 1. EDIT BUTTON */}
           <button
             type="button"
             onClick={handleOpenEdit}
-            className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-98 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all"
+            className="gps-btn gps-btn-lg gps-btn-full bg-slate-900 hover:bg-slate-800 text-white shadow-sm"
           >
             <Edit3 size={16} className="text-amber-400 shrink-0" />
             <span>EDIT</span>
@@ -1274,7 +1276,7 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
           <button
             type="button"
             onClick={handleDirectSaveButton}
-            className="py-3 px-3 rounded-2xl bg-emerald-700 hover:bg-emerald-600 active:scale-98 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all"
+            className="gps-btn gps-btn-lg gps-btn-full bg-emerald-700 hover:bg-emerald-600 text-white shadow-sm"
           >
             <Save size={16} className="text-emerald-200 shrink-0" />
             <span>SAVE</span>
@@ -1286,7 +1288,7 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
               type="button"
               disabled={isExporting}
               onClick={() => setShowExportMenu((prev) => !prev)}
-              className="w-full py-3 px-3 rounded-2xl bg-blue-700 hover:bg-blue-600 active:scale-98 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-60"
+              className="gps-btn gps-btn-lg gps-btn-full bg-blue-700 hover:bg-blue-600 text-white shadow-sm"
             >
               <Download size={16} className="text-amber-300 shrink-0" />
               <span>{isExporting ? 'EXPORTING...' : 'EXPORT'}</span>
@@ -1365,8 +1367,8 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
           <div className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border-2 border-emerald-700 overflow-hidden flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
-              <div>
+            <div className="bg-slate-900 text-white px-5 py-4 gps-module-header border-b border-slate-800">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
                   Official A4 Profile CV Editor
                 </span>
@@ -1374,21 +1376,21 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                   Edit All CV Information, Tables &amp; Profile Photograph
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="gps-btn-toolbar">
                 <button
                   type="button"
                   onClick={handleSaveEditModal}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm"
+                  className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
                 >
-                  <Save size={14} />
+                  <Save size={15} />
                   <span>Save Changes</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleCancelEdit}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center gap-1"
+                  className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
                 >
-                  <X size={14} />
+                  <X size={15} />
                   <span>Cancel</span>
                 </button>
               </div>
@@ -1403,33 +1405,27 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                 </h4>
                 <div className="flex flex-wrap items-center gap-4">
                   <img
-                    src={draftCv.portraitUrl}
+                    src={draftCv.portraitUrl?.trim() || '/assets/aistudio/Microsoft_Profile_78e13ce1.png'}
                     alt="Portrait"
                     className="w-20 h-20 rounded-full object-cover border-4 border-emerald-600 bg-white shadow-sm"
                   />
-                  <div className="flex flex-wrap gap-2">
+                  <div className="gps-btn-toolbar">
                     <button
                       type="button"
                       onClick={() => void handlePortraitPick()}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black flex items-center gap-1.5"
+                      className="gps-btn gps-btn-sm bg-emerald-700 hover:bg-emerald-600 text-white"
                     >
-                      <Upload size={14} />
+                      <Upload size={15} />
                       <span>Upload Photo from Gallery</span>
                     </button>
-                    {onOpenStoragePicker && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenStoragePicker((dataUrl) =>
-                            setDraftCv((prev) => ({ ...prev, portraitUrl: dataUrl }))
-                          )
-                        }
-                        className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black flex items-center gap-1.5"
-                      >
-                        <FolderOpen size={14} />
-                        <span>Pick from GPS Chambai Storage</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => portraitInputRef.current?.click()}
+                      className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-white"
+                    >
+                      <FolderOpen size={15} />
+                      <span>Browse Phone Files (Internal Storage)</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1571,9 +1567,9 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                         educationQualifications: [...draftCv.educationQualifications, nextRow],
                       });
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-lime-600 text-white text-[11px] font-black flex items-center gap-1"
+                    className="gps-btn gps-btn-sm bg-lime-600 hover:bg-lime-500 text-white"
                   >
-                    <Plus size={12} />
+                    <Plus size={15} />
                     <span>Add Row</span>
                   </button>
                 </div>
@@ -1675,9 +1671,10 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
                               );
                               setDraftCv({ ...draftCv, educationQualifications: list });
                             }}
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                            className="gps-btn-icon bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200"
+                            aria-label="Delete Row"
                           >
-                            <Trash2 size={13} />
+                            <Trash2 size={16} />
                           </button>
                         )}
                       </div>
@@ -1847,20 +1844,20 @@ export const ProfileCvA4View: React.FC<ProfileCvA4ViewProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="bg-slate-100 px-5 py-3.5 border-t border-slate-200 flex items-center justify-end gap-2">
+            <div className="bg-slate-100 px-5 py-3.5 border-t border-slate-200 gps-btn-row">
               <button
                 type="button"
                 onClick={handleCancelEdit}
-                className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-black"
+                className="gps-btn bg-white hover:bg-slate-50 border-slate-300 text-slate-700"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSaveEditModal}
-                className="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm"
+                className="gps-btn bg-emerald-700 hover:bg-emerald-600 text-white shadow-sm"
               >
-                <Save size={14} />
+                <Save size={16} />
                 <span>Save Changes to CV</span>
               </button>
             </div>

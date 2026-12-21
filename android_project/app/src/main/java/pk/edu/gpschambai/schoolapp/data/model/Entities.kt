@@ -143,3 +143,89 @@ data class GalleryEntity(
     val photographerOrSource: String? = null,
     val tags: String
 )
+
+@Entity(tableName = "certificates")
+data class CertificateEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val studentId: Long,
+    val admissionNo: String,
+    val studentName: String,
+    val fatherName: String,
+    val certificateType: String,
+    val issueDate: String,
+    val fileNo: String,
+    val classAtIssue: String,
+    val remarks: String? = null
+)
+
+@Entity(tableName = "staff_attendance")
+data class StaffAttendanceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val staffId: Long,
+    val date: String,
+    val status: String,
+    val notes: String? = null
+)
+
+@Entity(tableName = "ptc_transactions")
+data class PtcTransactionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: String,
+    val fundType: String,
+    val type: String,
+    val title: String,
+    val amount: Double,
+    val voucherNo: String,
+    val description: String? = null,
+    val approvedBy: String? = null
+)
+
+@Entity(tableName = "grant_allocations")
+data class GrantAllocationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val financialPeriod: String,
+    val allocatedDate: String,
+    val eligibleClassesCount: Int,
+    val activeStudentsCount: Int,
+    val consumableRate: Double,
+    val prettyRepairRate: Double,
+    val capitationRate: Double,
+    val consumableGrantAmount: Double,
+    val prettyRepairGrantAmount: Double,
+    val capitationGrantAmount: Double,
+    val totalAllocatedGrants: Double,
+    val availableFundBefore: Double,
+    val remainingBalanceAfter: Double,
+    val status: String = "Approved"
+)
+
+@Entity(tableName = "vault_folders")
+data class VaultFolderEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val color: String,
+    val kind: String,
+    val section: String = "stickers",
+    val parentId: String? = null,
+    val isBuiltIn: Boolean = false,
+    val createdAt: String,
+    val updatedAt: String? = null
+)
+
+@Entity(tableName = "vault_files")
+data class VaultFileEntity(
+    @PrimaryKey val id: String,
+    val folderId: String,
+    val name: String,
+    val fileName: String,
+    val mimeType: String,
+    val extension: String,
+    val fileKind: String,
+    val assetRole: String,
+    val sizeBytes: Long = 0L,
+    val localPath: String? = null,
+    val checksum: String? = null,
+    val isBuiltIn: Boolean = false,
+    val createdAt: String,
+    val updatedAt: String? = null
+)

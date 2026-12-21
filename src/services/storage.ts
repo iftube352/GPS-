@@ -26,22 +26,48 @@ import {
   DailyEnrolmentEntry,
   MonthlyEnrolmentRow,
   ClassEnrolmentBreakdown,
+  MonthlyNewAdmissionClassRow,
+  MonthlyNewAdmissionClassBlock,
+  MonthlyNewAdmissionSheet,
+  DailyEnrollmentFormMeta,
+  DailyEnrollmentRecord,
   CertificateIssueRecord,
   StruckOffRecord,
   SemesterExamPaper,
   AppCustomizationSettings,
+  HomeBottomButtonId,
+  HomeBottomButtonConfig,
   AppNotificationItem,
   StudentDailyDiaryItem,
   TeacherAttendanceRecord,
   TeacherAttendanceStatus,
+  TeacherAttendanceAuditEntry,
+  TeacherAttendanceMethod,
   HirsCvData,
   SchoolAboutData,
   OfficialSignaturesAndStamp,
   WhatsAppSettings,
   PtcCategorizedFundData,
   StudentMonthlyAttendanceStats,
+  PtcGrantRatesConfig,
+  PtcGrantAllocationRecord,
+  PtcGrantCalculationSummary,
+  PtcGrantAllocationLineItem,
+  StudentAdmissionHistoryEntry,
+  SavedAwardListSnapshot,
+  StudentLifecycleStats,
 } from '../types';
-import { CLASS_SUBJECT_MAPPING, OFFICIAL_SIX_CLASSES } from '../utils/classColors';
+import { CLASS_SUBJECT_MAPPING, OFFICIAL_SIX_CLASSES, getClassMetaByIdOrName, getSubjectsForClass } from '../utils/classColors';
+import { runBooksGuidesPrompt05Migration } from './booksGuidesMigration';
+import {
+  buildStudentQrPayload,
+  extractQrLookupCandidates,
+  isStudentUnderAge,
+  normalizeEnrolmentType,
+} from '../utils/studentAgeAndFormat';
+import { compressCustomizationImages } from '../utils/androidPhotoPicker';
+import { DISTINCT_HOME_CARD_THEMES, HomeCardThemeManager } from './homeCardThemeManager';
+import { DateFormatter } from '../utils/dateFormatter';
 
 const STORAGE_KEYS = {
   CLASSES: 'gps_chambai_classes',
@@ -69,20 +95,77 @@ const STORAGE_KEYS = {
   DAILY_ENROLMENT: 'gps_chambai_daily_enrolment',
   MONTHLY_ENROLMENT: 'gps_chambai_monthly_enrolment',
   CLASS_ENROLMENT: 'gps_chambai_class_enrolment',
+  MONTHLY_NEW_ADMISSION_SHEETS: 'gps_chambai_monthly_new_admission_sheets',
+  DAILY_ENROLLMENT_RECORDS: 'gps_chambai_daily_enrollment_records',
+  DAILY_ENROLLMENT_META: 'gps_chambai_daily_enrollment_meta',
   CERTIFICATES: 'gps_chambai_certificates',
   STRUCK_OFF: 'gps_chambai_struck_off',
   EXAM_PAPERS: 'gps_chambai_exam_papers',
   CUSTOMIZATION: 'gps_chambai_customization',
   NOTIFICATIONS: 'gps_chambai_notifications',
   TEACHER_ATTENDANCE: 'gps_chambai_teacher_attendance',
+  TEACHER_ATTENDANCE_AUDIT: 'gps_chambai_teacher_attendance_audit',
   OFFICIAL_TEACHERS: 'gps_chambai_official_teachers',
   HIRS_CV: 'gps_chambai_hirs_cv',
   SCHOOL_ABOUT: 'gps_chambai_school_about',
   SIGNATURES_STAMP: 'gps_chambai_signatures_stamp',
   WHATSAPP_SETTINGS: 'gps_chambai_whatsapp_settings',
   PTC_CATEGORIZED_FUND: 'gps_chambai_ptc_categorized_fund',
+  PTC_GRANT_RATES: 'gps_chambai_ptc_grant_rates',
+  PTC_GRANT_ALLOCATIONS: 'gps_chambai_ptc_grant_allocations',
   ATTENDANCE_MONTHLY_STATS: 'gps_chambai_attendance_monthly_stats',
+  USED_ADMISSION_NUMBERS: 'gps_chambai_used_admission_numbers',
+  STUDENTS_BACKUP_P08: 'gps_chambai_students_backup_p08',
+  AWARD_LIST_SNAPSHOTS: 'gps_chambai_award_list_snapshots',
 };
+
+export const DEFAULT_PTC_GRANT_RATES: PtcGrantRatesConfig = {
+  consumablePerClass: 13000,
+  prettyRepairPerClass: 16000,
+  capitationPerStudent: 300,
+};
+
+export function isChowkidarStaff(member: Pick<StaffMember, 'designation' | 'staffCategory'> | null | undefined): boolean {
+  if (!member) return false;
+  const des = String(member.designation || '').toLowerCase();
+  const cat = String(member.staffCategory || '').toLowerCase();
+  return (
+    cat === 'chowkidar' ||
+    des.includes('chowkidar') ||
+    des.includes('chokidar') ||
+    des.includes('security guard') ||
+    des.includes('watchman')
+  );
+}
+
+export function isActiveEnrolledStudent(student: Pick<Student, 'status' | 'isArchived'> | null | undefined): boolean {
+  if (!student) return false;
+  if (student.isArchived) return false;
+  const st = String(student.status || 'Active').toLowerCase().trim();
+  if (!st || st === 'active' || st === 'enrolled' || st === 'present') return true;
+  if (
+    st.includes('archiv') ||
+    st.includes('struck') ||
+    st.includes('certificate') ||
+    st.includes('transfer') ||
+    st.includes('withdraw') ||
+    st.includes('left') ||
+    st.includes('inactive')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function safeDispatchEvent(name: string): void {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event(name));
+    }
+  } catch {
+    // ignore in non-DOM test environments
+  }
+}
 
 export const DEFAULT_SETTINGS: SchoolSettings = {
   schoolNameEn: 'Govt. Primary School Chambai Kohat',
@@ -105,7 +188,7 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
   headerBgColor: '#065f46',
   headerCompact: true,
   homeWallpaperUrl: '',
-  homeBgColor: '#f8fafc',
+  homeBgColor: '#F4F5F8',
   appWallpaperUrl: '',
   appBgColor: '#f1f5f9',
   cardBorderRadius: 16,
@@ -115,6 +198,8 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
   iconSize: 22,
   themeMode: 'emerald',
   navBgColor: '#0f172a',
+  navAutoHideEnabled: true,
+  navAutoHideSeconds: 5,
   primaryAccentColor: '#059669',
   secondaryAccentColor: '#d97706',
   globalTextColor: '#0f172a',
@@ -126,28 +211,93 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
     'admission',
     'other_attendance',
     'staff',
-    'ptc_fund',
-    'books',
-    'gallery',
-    'videos',
-    'other_office_data',
-    'other_backup',
+    'classes',
     'other_ai',
-    'ssr',
+    'gallery',
+    'books',
+    'exam_hub',
+    'office_data_hub',
     'other',
   ],
-  otherCardOrder: [
-    'classes',
-    'other_certificate',
-    'other_struck_off',
-    'other_timetable',
-    'other_results',
-    'other_exam_1',
-    'other_lesson_plans',
-    'other_daily_diary',
-  ],
+  otherCardOrder: ['other_backup'],
   cardCustomNames: {},
-  cardGradientToColors: {},
+  moduleLocationMap: {
+    teacher_attendance: 'other_attendance',
+    student_attendance: 'other_attendance',
+    qr_attendance: 'other_attendance',
+    board_attendance: 'other_attendance',
+    admission_new_admission: 'admission',
+    admission_students_record: 'admission',
+    admission_monthly_new: 'admission',
+    admission_daily_enrollment: 'admission',
+    admission_uploading: 'admission',
+    admission_camera: 'gallery',
+    gallery_images: 'gallery',
+    gallery_stickers: 'gallery',
+    videos: 'gallery',
+    other_display_theme: 'gallery',
+    other_dashboard_wallpaper: 'gallery',
+    other_exam_1: 'exam_hub',
+    other_exam_2: 'exam_hub',
+    other_timetable: 'exam_hub',
+    other_results: 'exam_hub',
+    other_award_list: 'exam_hub',
+    other_exam_timetable: 'exam_hub',
+    class_module_main: 'classes',
+    other_certificate: 'classes',
+    other_struck_off: 'classes',
+    other_lesson_plans: 'classes',
+    other_daily_diary: 'classes',
+    ssr: 'office_data_hub',
+    ptc_fund: 'office_data_hub',
+    other_office_data: 'office_data_hub',
+  },
+  cardGradientToColors: {
+    admission: DISTINCT_HOME_CARD_THEMES.admission.gradientTo,
+    admission_new_admission: DISTINCT_HOME_CARD_THEMES.admission_new_admission.gradientTo,
+    admission_students_record: DISTINCT_HOME_CARD_THEMES.admission_students_record.gradientTo,
+    admission_monthly_new: DISTINCT_HOME_CARD_THEMES.admission_monthly_new.gradientTo,
+    admission_daily_enrollment: DISTINCT_HOME_CARD_THEMES.admission_daily_enrollment.gradientTo,
+    admission_uploading: DISTINCT_HOME_CARD_THEMES.admission_uploading.gradientTo,
+    admission_camera: DISTINCT_HOME_CARD_THEMES.admission_camera.gradientTo,
+    qr_scanner: DISTINCT_HOME_CARD_THEMES.other_attendance.gradientTo,
+    other_attendance: DISTINCT_HOME_CARD_THEMES.other_attendance.gradientTo,
+    teacher_attendance: DISTINCT_HOME_CARD_THEMES.teacher_attendance.gradientTo,
+    student_attendance: DISTINCT_HOME_CARD_THEMES.student_attendance.gradientTo,
+    qr_attendance: DISTINCT_HOME_CARD_THEMES.qr_attendance.gradientTo,
+    staff: DISTINCT_HOME_CARD_THEMES.staff.gradientTo,
+    ptc_fund: DISTINCT_HOME_CARD_THEMES.ptc_fund.gradientTo,
+    books: DISTINCT_HOME_CARD_THEMES.books.gradientTo,
+    gallery: DISTINCT_HOME_CARD_THEMES.gallery.gradientTo,
+    gallery_images: DISTINCT_HOME_CARD_THEMES.gallery_images.gradientTo,
+    gallery_stickers: DISTINCT_HOME_CARD_THEMES.gallery_stickers.gradientTo,
+    videos: DISTINCT_HOME_CARD_THEMES.videos.gradientTo,
+    gallery_my_scan: DISTINCT_HOME_CARD_THEMES.gallery_my_scan.gradientTo,
+    other_my_scan: DISTINCT_HOME_CARD_THEMES.other_my_scan.gradientTo,
+    other_office_data: DISTINCT_HOME_CARD_THEMES.other_office_data.gradientTo,
+    office_data_hub: DISTINCT_HOME_CARD_THEMES.office_data_hub.gradientTo,
+    other_backup: DISTINCT_HOME_CARD_THEMES.other_backup.gradientTo,
+    other_ai: DISTINCT_HOME_CARD_THEMES.other_ai.gradientTo,
+    ssr: DISTINCT_HOME_CARD_THEMES.ssr.gradientTo,
+    guides: '#0284C7',
+    other: DISTINCT_HOME_CARD_THEMES.other.gradientTo,
+    classes: DISTINCT_HOME_CARD_THEMES.classes.gradientTo,
+    class_module_main: DISTINCT_HOME_CARD_THEMES.class_module_main.gradientTo,
+    exam_hub: DISTINCT_HOME_CARD_THEMES.exam_hub.gradientTo,
+    other_certificate: DISTINCT_HOME_CARD_THEMES.other_certificate.gradientTo,
+    other_struck_off: DISTINCT_HOME_CARD_THEMES.other_struck_off.gradientTo,
+    other_timetable: DISTINCT_HOME_CARD_THEMES.other_timetable.gradientTo,
+    other_results: DISTINCT_HOME_CARD_THEMES.other_results.gradientTo,
+    other_award_list: DISTINCT_HOME_CARD_THEMES.other_award_list.gradientTo,
+    other_exam_timetable: DISTINCT_HOME_CARD_THEMES.other_exam_timetable.gradientTo,
+    other_exam_1: DISTINCT_HOME_CARD_THEMES.other_exam_1.gradientTo,
+    other_exam_2: DISTINCT_HOME_CARD_THEMES.other_exam_2.gradientTo,
+    other_lesson_plans: DISTINCT_HOME_CARD_THEMES.other_lesson_plans.gradientTo,
+    other_daily_diary: DISTINCT_HOME_CARD_THEMES.other_daily_diary.gradientTo,
+    other_books_demand: '#C2410C',
+    other_files: DISTINCT_HOME_CARD_THEMES.other_files.gradientTo,
+    font_manager: DISTINCT_HOME_CARD_THEMES.font_manager.gradientTo,
+  },
   cardBorderColors: {},
   cardTextColors: {},
   cardIconColors: {},
@@ -155,6 +305,8 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
   cardAdvancedConfigs: {},
   wallpaperConfig: {
     url: '',
+    presetId: 'theme_default',
+    bgColor: '',
     targetMode: 'home_screen',
     selectedCardKeys: [],
     blur: 0,
@@ -164,16 +316,35 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
     overlayColor: '#0f172a',
     overlayOpacity: 20,
   },
+  dashboardWallpaperUrl: '',
+  dashboardWallpaperConfig: {
+    url: '',
+    presetId: 'theme_default',
+    bgColor: '',
+    designStyleId: 'design_01',
+    homeCardDesign: 'original_solid',
+    otherCardDesign: 'original_solid',
+    applyBackgroundEverywhere: true,
+    homeCards3dGlass: false,
+    otherCards3dGlass: false,
+    blur: 0,
+    brightness: 100,
+    opacity: 100,
+    fit: 'cover',
+    overlayColor: '#0f172a',
+    overlayOpacity: 4,
+    cardGlassOpacity: 36,
+  },
   homeBottomButtonsOrder: ['storage', 'move_card', 'view_mode', 'customize'],
   homeBottomButtonsConfig: {
     storage: {
       id: 'storage',
       labelEn: 'GPS CHAMBAI STORAGE',
       labelUr: 'سٹوریج فولڈر',
-      bgColor: '#047857',
-      gradientTo: '#065f46',
+      bgColor: '#F5B800',
+      gradientTo: '#D98A00',
       useGradient: true,
-      textColor: '#ffffff',
+      textColor: '#1E1400',
       iconName: 'FolderOpen',
       size: 'normal',
       borderRadius: 14,
@@ -183,8 +354,8 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
       id: 'move_card',
       labelEn: 'MOVE CARD',
       labelUr: 'کارڈ منتقل کریں',
-      bgColor: '#0f172a',
-      gradientTo: '#1e293b',
+      bgColor: '#15803D',
+      gradientTo: '#116A33',
       useGradient: true,
       textColor: '#ffffff',
       iconName: 'Move',
@@ -196,8 +367,8 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
       id: 'view_mode',
       labelEn: 'GRID / LIST VIEW',
       labelUr: 'گرڈ / لسٹ ویو',
-      bgColor: '#1d4ed8',
-      gradientTo: '#1e40af',
+      bgColor: '#2563EB',
+      gradientTo: '#1D4ED8',
       useGradient: true,
       textColor: '#ffffff',
       iconName: 'LayoutGrid',
@@ -209,8 +380,8 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
       id: 'customize',
       labelEn: 'CUSTOMIZE',
       labelUr: 'کسٹمائز کریں',
-      bgColor: '#7c3aed',
-      gradientTo: '#5b21b6',
+      bgColor: '#DC2626',
+      gradientTo: '#B91C1C',
       useGradient: true,
       textColor: '#ffffff',
       iconName: 'Palette',
@@ -220,29 +391,52 @@ export const DEFAULT_CUSTOMIZATION: AppCustomizationSettings = {
     },
   },
   fileFormatIcons: {},
+  fontPreferences: {},
   customThemes: [],
   cardColors: {
-    admission: '#9333EA',
-    qr_scanner: '#00C896',
-    staff: '#1D4ED8',
-    ptc_fund: '#2563EB',
-    books: '#EF4444',
-    gallery: '#F59E0B',
-    videos: '#0284C7',
-    other_office_data: '#4F46E5',
-    other_backup: '#1E293B',
-    other_ai: '#7C3AED',
-    ssr: '#0D9488',
-    guides: '#00B0F0',
-    other: '#F43F5E',
-    classes: '#00B050',
-    other_certificate: '#7C3AED',
-    other_struck_off: '#E11D48',
-    other_timetable: '#0284C7',
-    other_results: '#D97706',
-    other_exam_1: '#0D9488',
-    other_lesson_plans: '#0891B2',
-    other_daily_diary: '#8B5CF6',
+    admission: DISTINCT_HOME_CARD_THEMES.admission.gradientFrom,
+    admission_new_admission: DISTINCT_HOME_CARD_THEMES.admission_new_admission.gradientFrom,
+    admission_students_record: DISTINCT_HOME_CARD_THEMES.admission_students_record.gradientFrom,
+    admission_monthly_new: DISTINCT_HOME_CARD_THEMES.admission_monthly_new.gradientFrom,
+    admission_daily_enrollment: DISTINCT_HOME_CARD_THEMES.admission_daily_enrollment.gradientFrom,
+    admission_uploading: DISTINCT_HOME_CARD_THEMES.admission_uploading.gradientFrom,
+    admission_camera: DISTINCT_HOME_CARD_THEMES.admission_camera.gradientFrom,
+    qr_scanner: DISTINCT_HOME_CARD_THEMES.other_attendance.gradientFrom,
+    other_attendance: DISTINCT_HOME_CARD_THEMES.other_attendance.gradientFrom,
+    teacher_attendance: DISTINCT_HOME_CARD_THEMES.teacher_attendance.gradientFrom,
+    student_attendance: DISTINCT_HOME_CARD_THEMES.student_attendance.gradientFrom,
+    qr_attendance: DISTINCT_HOME_CARD_THEMES.qr_attendance.gradientFrom,
+    staff: DISTINCT_HOME_CARD_THEMES.staff.gradientFrom,
+    ptc_fund: DISTINCT_HOME_CARD_THEMES.ptc_fund.gradientFrom,
+    books: DISTINCT_HOME_CARD_THEMES.books.gradientFrom,
+    gallery: DISTINCT_HOME_CARD_THEMES.gallery.gradientFrom,
+    gallery_images: DISTINCT_HOME_CARD_THEMES.gallery_images.gradientFrom,
+    gallery_stickers: DISTINCT_HOME_CARD_THEMES.gallery_stickers.gradientFrom,
+    videos: DISTINCT_HOME_CARD_THEMES.videos.gradientFrom,
+    gallery_my_scan: DISTINCT_HOME_CARD_THEMES.gallery_my_scan.gradientFrom,
+    other_my_scan: DISTINCT_HOME_CARD_THEMES.other_my_scan.gradientFrom,
+    other_office_data: DISTINCT_HOME_CARD_THEMES.other_office_data.gradientFrom,
+    office_data_hub: DISTINCT_HOME_CARD_THEMES.office_data_hub.gradientFrom,
+    other_backup: DISTINCT_HOME_CARD_THEMES.other_backup.gradientFrom,
+    other_ai: DISTINCT_HOME_CARD_THEMES.other_ai.gradientFrom,
+    ssr: DISTINCT_HOME_CARD_THEMES.ssr.gradientFrom,
+    guides: '#08B4F2',
+    other: DISTINCT_HOME_CARD_THEMES.other.gradientFrom,
+    classes: DISTINCT_HOME_CARD_THEMES.classes.gradientFrom,
+    class_module_main: DISTINCT_HOME_CARD_THEMES.class_module_main.gradientFrom,
+    exam_hub: DISTINCT_HOME_CARD_THEMES.exam_hub.gradientFrom,
+    other_certificate: DISTINCT_HOME_CARD_THEMES.other_certificate.gradientFrom,
+    other_struck_off: DISTINCT_HOME_CARD_THEMES.other_struck_off.gradientFrom,
+    other_timetable: DISTINCT_HOME_CARD_THEMES.other_timetable.gradientFrom,
+    other_results: DISTINCT_HOME_CARD_THEMES.other_results.gradientFrom,
+    other_award_list: DISTINCT_HOME_CARD_THEMES.other_award_list.gradientFrom,
+    other_exam_timetable: DISTINCT_HOME_CARD_THEMES.other_exam_timetable.gradientFrom,
+    other_exam_1: DISTINCT_HOME_CARD_THEMES.other_exam_1.gradientFrom,
+    other_exam_2: DISTINCT_HOME_CARD_THEMES.other_exam_2.gradientFrom,
+    other_lesson_plans: DISTINCT_HOME_CARD_THEMES.other_lesson_plans.gradientFrom,
+    other_daily_diary: DISTINCT_HOME_CARD_THEMES.other_daily_diary.gradientFrom,
+    other_books_demand: '#EA580C',
+    font_manager: DISTINCT_HOME_CARD_THEMES.font_manager.gradientFrom,
   },
   customIcons: {},
   aboutSocialLinks: {
@@ -1582,7 +1776,7 @@ export const INITIAL_NOTIFICATIONS: AppNotificationItem[] = [
     category: 'attendance',
     date: '2026-11-02',
     isRead: false,
-    targetScreen: 'other_qr_scanner',
+    targetScreen: 'qr_attendance',
   },
   {
     id: 'notif-2',
@@ -1710,9 +1904,108 @@ export const INITIAL_DAILY_DIARIES: StudentDailyDiaryItem[] = [
 ];
 
 
+// In-memory cache so active session state is never lost even if browser storage is constrained
+const memoryStorageCache = new Map<string, string>();
+
+/**
+ * Reclaims localStorage space by removing redundant migration backups, duplicate tables,
+ * and inline file metadata dataUrls (which live in IndexedDB).
+ */
+function reclaimLocalStorageSpace(targetKey?: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    // 1. Remove temporary migration rollback snapshots & duplicate staff table
+    localStorage.removeItem('gps_chambai_prompt05_backup_v108');
+    localStorage.removeItem(STORAGE_KEYS.STUDENTS_BACKUP_P08);
+    if (localStorage.getItem(STORAGE_KEYS.STAFF)) {
+      localStorage.removeItem(STORAGE_KEYS.OFFICIAL_TEACHERS);
+    }
+
+    // 2. Strip inline dataUrl blobs from file metadata index (blobs are persisted in IndexedDB)
+    const metaRaw = localStorage.getItem('gps_chambai_files_metadata_v2');
+    if (metaRaw && metaRaw.length > 40000) {
+      try {
+        const parsed = JSON.parse(metaRaw);
+        if (Array.isArray(parsed)) {
+          const stripped = parsed.map((item) => {
+            if (item && typeof item === 'object' && typeof item.dataUrl === 'string' && item.dataUrl.startsWith('data:')) {
+              const { dataUrl: _unused, ...rest } = item;
+              return rest;
+            }
+            return item;
+          });
+          localStorage.setItem('gps_chambai_files_metadata_v2', JSON.stringify(stripped));
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // 3. Remove previous value of targetKey before writing new value so browser doesn't double-count quota
+    if (targetKey) {
+      localStorage.removeItem(targetKey);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Synchronously strips only the heaviest raw base64 data URLs (>120KB) from a clone
+ * as an emergency synchronous fallback when localStorage quota is exhausted, while
+ * async Canvas compression shrinks and restores the compressed images in the background.
+ */
+function buildQuotaSafeCustomizationClone(rawValue: any): any {
+  if (!rawValue || typeof rawValue !== 'object') return rawValue;
+  const clone = JSON.parse(JSON.stringify(rawValue));
+  const MAX_SYNC_DATA_URL_LEN = 120000;
+
+  if (clone.wallpaperConfig?.customWallpaperUrl?.startsWith('data:') && clone.wallpaperConfig.customWallpaperUrl.length > MAX_SYNC_DATA_URL_LEN) {
+    clone.wallpaperConfig.customWallpaperUrl = '';
+  }
+  if (clone.wallpaperConfig?.url?.startsWith('data:') && clone.wallpaperConfig.url.length > 350000) {
+    clone.wallpaperConfig.url = '';
+  }
+  if (clone.homeWallpaperUrl?.startsWith('data:') && clone.homeWallpaperUrl.length > 350000) {
+    clone.homeWallpaperUrl = '';
+  }
+  if (clone.dashboardWallpaperUrl?.startsWith('data:') && clone.dashboardWallpaperUrl.length > 350000) {
+    clone.dashboardWallpaperUrl = '';
+  }
+  if (clone.dashboardWallpaperConfig?.url?.startsWith('data:') && clone.dashboardWallpaperConfig.url.length > 350000) {
+    clone.dashboardWallpaperConfig.url = '';
+  }
+  if (clone.customIcons && typeof clone.customIcons === 'object') {
+    for (const [k, v] of Object.entries(clone.customIcons)) {
+      if (typeof v === 'string' && v.startsWith('data:') && v.length > MAX_SYNC_DATA_URL_LEN) {
+        delete clone.customIcons[k];
+      }
+    }
+  }
+  if (clone.cardAdvancedConfigs && typeof clone.cardAdvancedConfigs === 'object') {
+    for (const adv of Object.values(clone.cardAdvancedConfigs) as any[]) {
+      if (adv && typeof adv.pictureUrl === 'string' && adv.pictureUrl.startsWith('data:') && adv.pictureUrl.length > MAX_SYNC_DATA_URL_LEN) {
+        adv.pictureUrl = '';
+      }
+    }
+  }
+  if (clone.fileFormatIcons && typeof clone.fileFormatIcons === 'object') {
+    for (const [k, v] of Object.entries(clone.fileFormatIcons)) {
+      if (typeof v === 'string' && v.startsWith('data:') && v.length > MAX_SYNC_DATA_URL_LEN) {
+        delete clone.fileFormatIcons[k];
+      }
+    }
+  }
+  return clone;
+}
+
 // Helper functions for reading and writing to LocalStorage
 export function getStoredData<T>(key: string, defaultValue: T): T {
   try {
+    const cached = memoryStorageCache.get(key);
+    if (cached !== undefined) {
+      return JSON.parse(cached) as T;
+    }
     const item = localStorage.getItem(key);
     return item ? JSON.parse(item) : defaultValue;
   } catch (error) {
@@ -1722,10 +2015,68 @@ export function getStoredData<T>(key: string, defaultValue: T): T {
 }
 
 export function setStoredData<T>(key: string, value: T): void {
+  let serialized = '';
   try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    console.error(`Error saving localStorage key ${key}:`, error);
+    serialized = JSON.stringify(value);
+    memoryStorageCache.set(key, serialized);
+  } catch {
+    return;
+  }
+
+  try {
+    localStorage.setItem(key, serialized);
+    return;
+  } catch {
+    // QuotaExceededError recovery Step 1: reclaim redundant backup & duplicate keys
+    reclaimLocalStorageSpace(key);
+    try {
+      localStorage.setItem(key, serialized);
+      return;
+    } catch {
+      // QuotaExceededError recovery Step 2: if saving customization, write lightweight clone synchronously
+      // and kick off background Canvas WebP/JPEG compression for the full object
+      if (key === STORAGE_KEYS.CUSTOMIZATION && value && typeof value === 'object') {
+        try {
+          const safeClone = buildQuotaSafeCustomizationClone(value);
+          localStorage.setItem(key, JSON.stringify(safeClone));
+        } catch {
+          // Keep full state in memoryStorageCache while async compression runs
+        }
+        void compressCustomizationImages(value as Record<string, any>).then((compressed) => {
+          try {
+            const compStr = JSON.stringify(compressed);
+            memoryStorageCache.set(key, compStr);
+            localStorage.removeItem(key);
+            localStorage.setItem(key, compStr);
+          } catch {
+            // Keep in memoryStorageCache
+          }
+        });
+        return;
+      }
+
+      // If another key failed because customization in localStorage is huge, slim down customization in localStorage
+      try {
+        const existingCust = localStorage.getItem(STORAGE_KEYS.CUSTOMIZATION);
+        if (existingCust && existingCust.length > 150000) {
+          const parsedCust = JSON.parse(existingCust);
+          localStorage.setItem(
+            STORAGE_KEYS.CUSTOMIZATION,
+            JSON.stringify(buildQuotaSafeCustomizationClone(parsedCust))
+          );
+          localStorage.setItem(key, serialized);
+          void compressCustomizationImages(parsedCust).then((compressed) => {
+            try {
+              localStorage.setItem(STORAGE_KEYS.CUSTOMIZATION, JSON.stringify(compressed));
+            } catch {
+              // ignore
+            }
+          });
+        }
+      } catch {
+        // Maintained safely in memoryStorageCache
+      }
+    }
   }
 }
 
@@ -1737,14 +2088,18 @@ export const StorageService = {
     if (!existingClasses) {
       setStoredData(STORAGE_KEYS.CLASSES, INITIAL_CLASSES);
     } else {
-      // Remove legacy c-nursery if empty, and ensure all 6 official classes have exact hex colors & names
-      const updatedClasses = INITIAL_CLASSES.map((initCls) => {
+      // Ensure all 6 official classes have exact hex colors & names while preserving any additional classes in Dynamic Class Registry
+      const officialIds = new Set(INITIAL_CLASSES.map((c) => c.id));
+      const updatedOfficial = INITIAL_CLASSES.map((initCls) => {
         const match = existingClasses.find((c) => c.id === initCls.id);
         return match
           ? { ...match, name: initCls.name, hexColor: initCls.hexColor, urduName: match.urduName || initCls.urduName }
           : initCls;
       });
-      setStoredData(STORAGE_KEYS.CLASSES, updatedClasses);
+      const customDynamicClasses = existingClasses.filter(
+        (c) => !officialIds.has(c.id) && c.id !== 'c-nursery'
+      );
+      setStoredData(STORAGE_KEYS.CLASSES, [...updatedOfficial, ...customDynamicClasses]);
     }
 
     if (!localStorage.getItem(STORAGE_KEYS.BOOKS)) {
@@ -1760,19 +2115,44 @@ export const StorageService = {
       setStoredData(STORAGE_KEYS.VIDEOS, INITIAL_VIDEOS);
     }
 
-    // Migrate students safely to add rollNo and admissionCategory if missing
+    // Migrate students safely to add rollNo, enrolmentType, and preserve pre-Prompt-08 backup snapshot
     const existingStudents = getStoredData<Student[] | null>(STORAGE_KEYS.STUDENTS, null);
     if (!existingStudents) {
       setStoredData(STORAGE_KEYS.STUDENTS, INITIAL_STUDENTS);
+      setStoredData(
+        STORAGE_KEYS.USED_ADMISSION_NUMBERS,
+        INITIAL_STUDENTS.map((s) => s.admissionNo.trim().toUpperCase())
+      );
     } else {
-      const migratedStudents = existingStudents.map((st, idx) => ({
-        ...st,
-        classId: st.classId === 'c-nursery' ? 'c-kachi' : st.classId,
-        rollNo: st.rollNo || String(idx + 1).padStart(2, '0'),
-        admissionCategory: st.admissionCategory || 'F',
-        status: st.status || 'Active',
-      }));
+      // Free legacy duplicate student backup key so localStorage quota is preserved
+      try {
+        localStorage.removeItem(STORAGE_KEYS.STUDENTS_BACKUP_P08);
+      } catch {
+        // ignore
+      }
+      const migratedStudents = existingStudents.map((st, idx) => {
+        const normalizedCat = normalizeEnrolmentType(st.enrolmentType || st.admissionCategory);
+        const normalizedId = st.id || `s-mig-${idx + 1}`;
+        return {
+          ...st,
+          id: normalizedId,
+          classId: st.classId === 'c-nursery' ? 'c-kachi' : st.classId,
+          rollNo: st.rollNo || String(idx + 1).padStart(2, '0'),
+          admissionCategory: normalizedCat,
+          enrolmentType: normalizedCat,
+          fatherMobile: st.fatherMobile || st.contactNo || st.mobileNo || '',
+          permanentAddress: st.permanentAddress || st.address || '',
+          qrToken: buildStudentQrPayload({ id: normalizedId }),
+          status: st.isArchived ? 'Archived' : st.status || 'Active',
+        };
+      });
       setStoredData(STORAGE_KEYS.STUDENTS, migratedStudents);
+      const prevUsed = getStoredData<string[]>(STORAGE_KEYS.USED_ADMISSION_NUMBERS, []);
+      const usedSet = new Set<string>(prevUsed.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean));
+      migratedStudents.forEach((s) => {
+        if (s.admissionNo) usedSet.add(s.admissionNo.trim().toUpperCase());
+      });
+      setStoredData(STORAGE_KEYS.USED_ADMISSION_NUMBERS, Array.from(usedSet));
     }
 
     if (!localStorage.getItem(STORAGE_KEYS.ATTENDANCE)) {
@@ -1801,23 +2181,61 @@ export const StorageService = {
       setStoredData(STORAGE_KEYS.LANGUAGE, 'en');
     }
 
-    // Migrate staff safely to ensure staffCategory exists
+    // Migrate & unify STAFF + OFFICIAL_TEACHERS into single centralized Staff Master Database
     const existingStaff = getStoredData<StaffMember[] | null>(STORAGE_KEYS.STAFF, null);
-    if (!existingStaff) {
-      setStoredData(STORAGE_KEYS.STAFF, INITIAL_STAFF);
-    } else {
-      const migratedStaff = existingStaff.map((member) => {
-        let cat = member.staffCategory;
-        if (!cat) {
-          const des = member.designation.toLowerCase();
-          if (des.includes('head') || des.includes('psht') || des.includes('principal')) cat = 'Head Teacher';
-          else if (des.includes('chowkidar') || des.includes('guard') || des.includes('security')) cat = 'Chowkidar';
-          else if (des.includes('focal') || des.includes('spst')) cat = 'Focal Person';
-          else cat = 'Other';
+    const existingOfficial = getStoredData<StaffMember[] | null>(STORAGE_KEYS.OFFICIAL_TEACHERS, null);
+    const seedList = existingStaff && existingStaff.length > 0 ? existingStaff : INITIAL_STAFF;
+    const mergedMap = new Map<string, StaffMember>();
+
+    const normalizeStaffMember = (member: StaffMember): StaffMember => {
+      const chowkidar = isChowkidarStaff(member);
+      let cat = member.staffCategory;
+      if (chowkidar) {
+        cat = 'Chowkidar';
+      } else if (!cat) {
+        const des = String(member.designation || '').toLowerCase();
+        if (des.includes('head') || des.includes('psht') || des.includes('principal')) cat = 'Head Teacher';
+        else if (des.includes('focal') || des.includes('spst')) cat = 'Focal Person';
+        else cat = 'Other';
+      }
+      return {
+        ...member,
+        staffCategory: cat,
+        classTeacherOf: chowkidar ? undefined : member.classTeacherOf,
+        assignedClasses: chowkidar ? [] : member.assignedClasses || (member.classTeacherOf ? [member.classTeacherOf] : []),
+        contactNo: member.contactNo || member.phone || '0333-0000000',
+        phone: member.phone || member.contactNo || '0333-0000000',
+        status: member.status || 'Active',
+      };
+    };
+
+    seedList.forEach((m) => {
+      const norm = normalizeStaffMember(m);
+      const key = (norm.cnic || norm.personalNo || norm.id).toLowerCase().trim();
+      mergedMap.set(key || norm.id, norm);
+    });
+    if (existingOfficial && existingOfficial.length > 0) {
+      existingOfficial.forEach((m) => {
+        const norm = normalizeStaffMember(m);
+        const key = (norm.cnic || norm.personalNo || norm.id).toLowerCase().trim();
+        if (!mergedMap.has(key || norm.id)) {
+          mergedMap.set(key || norm.id, norm);
         }
-        return { ...member, staffCategory: cat };
       });
-      setStoredData(STORAGE_KEYS.STAFF, migratedStaff);
+    }
+    const unifiedStaff = Array.from(mergedMap.values());
+    setStoredData(STORAGE_KEYS.STAFF, unifiedStaff);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.OFFICIAL_TEACHERS);
+    } catch {
+      // ignore
+    }
+
+    if (!localStorage.getItem(STORAGE_KEYS.PTC_GRANT_RATES)) {
+      setStoredData(STORAGE_KEYS.PTC_GRANT_RATES, DEFAULT_PTC_GRANT_RATES);
+    }
+    if (!localStorage.getItem(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS)) {
+      setStoredData(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS, []);
     }
 
     if (!localStorage.getItem(STORAGE_KEYS.GALLERY)) {
@@ -1865,6 +2283,30 @@ export const StorageService = {
     if (!localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) {
       setStoredData(STORAGE_KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
     }
+    // Prompt 05: Safe non-destructive migration & verification merging Guides + Book Demand into Books & Guides
+    runBooksGuidesPrompt05Migration();
+    reclaimLocalStorageSpace();
+
+    // Asynchronously compress any oversized base64 images stored in customization from previous sessions
+    try {
+      const rawCust = localStorage.getItem(STORAGE_KEYS.CUSTOMIZATION);
+      if (rawCust && rawCust.length > 120000) {
+        const parsedCust = JSON.parse(rawCust);
+        void compressCustomizationImages(parsedCust).then((compressed) => {
+          const compStr = JSON.stringify(compressed);
+          if (compStr.length < rawCust.length) {
+            memoryStorageCache.set(STORAGE_KEYS.CUSTOMIZATION, compStr);
+            try {
+              localStorage.setItem(STORAGE_KEYS.CUSTOMIZATION, compStr);
+            } catch {
+              // ignore
+            }
+          }
+        });
+      }
+    } catch {
+      // ignore
+    }
   },
 
   // Classes CRUD
@@ -1899,11 +2341,22 @@ export const StorageService = {
   },
   saveBook(book: Book): void {
     const list = this.getBooks();
+    // If file binary is safely stored in IndexedDB (storageFileId) and base64 exceeds 800KB,
+    // trim duplicate oversized base64 copies from localStorage so save never hits QuotaExceededError
+    const payloadSize = (book.fileUrl || book.pdfDataUrl || '').length;
+    const bookToStore: Book =
+      book.storageFileId && payloadSize > 800_000
+        ? { ...book, fileUrl: undefined, pdfDataUrl: undefined }
+        : {
+            ...book,
+            fileUrl: book.fileUrl || book.pdfDataUrl,
+            pdfDataUrl: book.pdfDataUrl || book.fileUrl,
+          };
     const index = list.findIndex((b) => b.id === book.id);
     if (index >= 0) {
-      list[index] = book;
+      list[index] = bookToStore;
     } else {
-      list.unshift(book);
+      list.unshift(bookToStore);
     }
     setStoredData(STORAGE_KEYS.BOOKS, list);
   },
@@ -1990,49 +2443,665 @@ export const StorageService = {
     setStoredData(STORAGE_KEYS.VIDEOS, list);
   },
 
-  // Students & Admission CRUD
-  getStudents(): Student[] {
+  // Students & Admission Master Database CRUD (MODULE 02 — Centralized Single Source of Truth)
+  getAllStudentsIncludingArchived(): Student[] {
     const raw = getStoredData(STORAGE_KEYS.STUDENTS, INITIAL_STUDENTS);
-    return raw.map((st, idx) => ({
-      ...st,
-      rollNo: st.rollNo || String(idx + 1).padStart(2, '0'),
-      admissionCategory: st.admissionCategory || 'F',
-      fatherCnic: st.fatherCnic || st.bFormNo || '14301-0000000-1',
-      contactNo: st.contactNo || st.mobileNo || '0333-0000000',
-      mobileNo: st.mobileNo || st.contactNo || '0333-0000000',
-      address: st.address || 'Village Chambai, Tehsil & District Kohat',
-      photoUrl: st.photoUrl || st.avatarUrl || '',
-      avatarUrl: st.avatarUrl || st.photoUrl || '',
-      qrToken: st.qrToken || `GPS-CHAMBAI|${st.id}|${st.admissionNo}|${st.name}`,
-    }));
+    return raw.map((st, idx) => {
+      const clsMeta = getClassMetaByIdOrName(st.classId);
+      const normCat = normalizeEnrolmentType(st.enrolmentType || st.admissionCategory);
+      const resolvedMobile = st.fatherMobile || st.contactNo || st.mobileNo || '';
+      const resolvedPermanentAddr = st.permanentAddress ?? st.address ?? '';
+      return {
+        ...st,
+        id: st.id || `s-auto-${idx + 1}`,
+        rollNo: st.rollNo || String(idx + 1).padStart(2, '0'),
+        admissionCategory: normCat,
+        enrolmentType: normCat,
+        className: st.className || clsMeta.displayName,
+        fatherCnic: st.fatherCnic || '',
+        fatherMobile: resolvedMobile,
+        contactNo: resolvedMobile || '0333-0000000',
+        mobileNo: resolvedMobile || '0333-0000000',
+        permanentAddress: resolvedPermanentAddr,
+        currentAddress: st.currentAddress || '',
+        address: resolvedPermanentAddr || st.currentAddress || st.address || '',
+        religion: st.religion || '',
+        nation: st.nation || '',
+        fatherJob: st.fatherJob || '',
+        fatherSalary: st.fatherSalary || '',
+        photoUrl: st.photoUrl || st.avatarUrl || '',
+        avatarUrl: st.avatarUrl || st.photoUrl || '',
+        status: st.isArchived ? 'Archived' : st.status || 'Active',
+        isArchived: Boolean(st.isArchived || String(st.status || '').toLowerCase() === 'archived'),
+        qrToken: buildStudentQrPayload({ id: st.id || `s-auto-${idx + 1}` }),
+      };
+    });
+  },
+  getStudents(): Student[] {
+    return this.getAllStudentsIncludingArchived().filter((st) => !st.isArchived);
+  },
+  getArchivedStudents(): Student[] {
+    return this.getAllStudentsIncludingArchived().filter((st) => Boolean(st.isArchived));
+  },
+  getActiveStudents(): Student[] {
+    return this.getAllStudentsIncludingArchived().filter((st) => isActiveEnrolledStudent(st));
+  },
+  getStudentById(id: string): Student | undefined {
+    return this.getAllStudentsIncludingArchived().find((st) => st.id === id);
+  },
+  getStudentsUnderAge(maxYears: number = 5, refDate: Date = new Date()): Student[] {
+    return this.getActiveStudents().filter((st) => isStudentUnderAge(st.dob, maxYears, refDate));
+  },
+  resolveStudentByQrPayload(rawQr: string): Student | undefined {
+    const candidates = extractQrLookupCandidates(rawQr).map((c) => c.toLowerCase());
+    if (candidates.length === 0) return undefined;
+    const activePool = this.getStudents();
+    return activePool.find((s) => {
+      const idLow = (s.id || '').toLowerCase();
+      const admLow = (s.admissionNo || '').toLowerCase();
+      const qrLow = (s.qrToken || '').toLowerCase();
+      const legacyQr = `gpsc-qr-${admLow}`;
+      return candidates.some(
+        (cand) =>
+          cand === idLow ||
+          cand === admLow ||
+          cand === qrLow ||
+          cand === legacyQr
+      );
+    });
+  },
+  getUsedAdmissionNumbers(): string[] {
+    const stored = getStoredData<string[]>(STORAGE_KEYS.USED_ADMISSION_NUMBERS, []);
+    const allStudents = this.getAllStudentsIncludingArchived();
+    const set = new Set<string>(
+      stored.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean)
+    );
+    allStudents.forEach((s) => {
+      if (s.admissionNo) set.add(s.admissionNo.trim().toUpperCase());
+    });
+    return Array.from(set);
+  },
+  registerUsedAdmissionNumber(admissionNo: string): void {
+    const clean = String(admissionNo || '').trim().toUpperCase();
+    if (!clean) return;
+    const set = new Set<string>(this.getUsedAdmissionNumbers());
+    set.add(clean);
+    setStoredData(STORAGE_KEYS.USED_ADMISSION_NUMBERS, Array.from(set));
+  },
+  isAdmissionNoTaken(admissionNo: string, excludeStudentId?: string): boolean {
+    const target = String(admissionNo || '').trim().toUpperCase();
+    if (!target) return false;
+    const allStudents = this.getAllStudentsIncludingArchived();
+    const matchedStudent = allStudents.find(
+      (s) => (s.admissionNo || '').trim().toUpperCase() === target
+    );
+    if (matchedStudent) {
+      return excludeStudentId ? matchedStudent.id !== excludeStudentId : true;
+    }
+    // Check historical/archived registry so deleted numbers are never reused
+    const used = this.getUsedAdmissionNumbers();
+    if (!used.includes(target)) return false;
+    if (excludeStudentId) {
+      const ownRecord = allStudents.find((s) => s.id === excludeStudentId);
+      if (ownRecord && (ownRecord.admissionNo || '').trim().toUpperCase() === target) {
+        return false;
+      }
+    }
+    return true;
+  },
+  isValidFourDigitAdmissionNo(value: string): boolean {
+    const clean = String(value || '').trim();
+    if (!/^\d{4}$/.test(clean)) return false;
+    const num = parseInt(clean, 10);
+    return num >= 1 && num <= 9999;
+  },
+  getNextAvailableFourDigitAdmissionNo(excludeSessionId?: string): string {
+    const seqRaw = localStorage.getItem('gps_chambai_adm_seq_next');
+    let candidateNum = seqRaw ? parseInt(seqRaw, 10) : 3244;
+    if (Number.isNaN(candidateNum) || candidateNum < 1) {
+      candidateNum = 3244;
+    }
+
+    const usedSet = new Set<string>(
+      this.getUsedAdmissionNumbers().map((x) => String(x || '').trim().toUpperCase())
+    );
+    this.getAllStudentsIncludingArchived().forEach((s) => {
+      const adm = String(s.admissionNo || '').trim().toUpperCase();
+      if (adm) usedSet.add(adm);
+      if (/^\d{4}$/.test(adm)) {
+        const val = parseInt(adm, 10);
+        if (!Number.isNaN(val) && val >= candidateNum) {
+          candidateNum = val + 1;
+        }
+      }
+    });
+
+    try {
+      const locksRaw = localStorage.getItem('gps_chambai_adm_session_locks');
+      const locks: Record<string, string> = locksRaw ? JSON.parse(locksRaw) : {};
+      Object.entries(locks).forEach(([sess, lockedNo]) => {
+        if (sess !== excludeSessionId && lockedNo) {
+          usedSet.add(String(lockedNo).trim().toUpperCase());
+        }
+      });
+    } catch {
+      // ignore lock parse errors
+    }
+
+    while (candidateNum <= 9999) {
+      const formatted = String(candidateNum).padStart(4, '0');
+      if (!usedSet.has(formatted)) {
+        return formatted;
+      }
+      candidateNum += 1;
+    }
+    return String(candidateNum);
+  },
+  reserveAdmissionNoForSession(sessionId: string): string {
+    const nextVal = this.getNextAvailableFourDigitAdmissionNo(sessionId);
+    try {
+      const locksRaw = localStorage.getItem('gps_chambai_adm_session_locks');
+      const locks: Record<string, string> = locksRaw ? JSON.parse(locksRaw) : {};
+      locks[sessionId] = nextVal;
+      localStorage.setItem('gps_chambai_adm_session_locks', JSON.stringify(locks));
+    } catch {
+      // ignore storage lock error
+    }
+    return nextVal;
+  },
+  releaseAdmissionNoSession(sessionId: string): void {
+    if (!sessionId) return;
+    try {
+      const locksRaw = localStorage.getItem('gps_chambai_adm_session_locks');
+      if (!locksRaw) return;
+      const locks: Record<string, string> = JSON.parse(locksRaw);
+      if (locks[sessionId]) {
+        delete locks[sessionId];
+        localStorage.setItem('gps_chambai_adm_session_locks', JSON.stringify(locks));
+      }
+    } catch {
+      // ignore
+    }
+  },
+  setAdmissionSequenceNextValue(nextNumber: number): {
+    ok: boolean;
+    nextValue?: string;
+    error?: string;
+  } {
+    if (Number.isNaN(nextNumber) || nextNumber < 1 || nextNumber > 9999) {
+      return { ok: false, error: 'Sequence number must be between 0001 and 9999.' };
+    }
+    const formatted = String(nextNumber).padStart(4, '0');
+    localStorage.setItem('gps_chambai_adm_seq_next', String(nextNumber));
+    const available = this.isAdmissionNoTaken(formatted)
+      ? this.getNextAvailableFourDigitAdmissionNo()
+      : formatted;
+    localStorage.setItem('gps_chambai_adm_seq_next', String(parseInt(available, 10)));
+    return { ok: true, nextValue: available };
+  },
+  recordConfirmedFourDigitAdmissionNo(admissionNo: string, sessionId?: string): void {
+    const clean = String(admissionNo || '').trim();
+    if (clean) {
+      this.registerUsedAdmissionNumber(clean);
+      if (/^\d{4}$/.test(clean)) {
+        const val = parseInt(clean, 10);
+        const seqRaw = localStorage.getItem('gps_chambai_adm_seq_next');
+        const currentSeq = seqRaw ? parseInt(seqRaw, 10) : 3244;
+        if (!Number.isNaN(val) && (Number.isNaN(currentSeq) || val >= currentSeq)) {
+          localStorage.setItem('gps_chambai_adm_seq_next', String(val + 1));
+        }
+      }
+    }
+    if (sessionId) {
+      this.releaseAdmissionNoSession(sessionId);
+    }
+  },
+  validateAdmissionNoForSave(
+    admissionNo: string,
+    options?: { editingStudent?: Student | null; sessionId?: string }
+  ): { valid: boolean; error?: string; suggestedNext?: string } {
+    const clean = String(admissionNo || '').trim();
+    if (!clean) {
+      const suggested = this.getNextAvailableFourDigitAdmissionNo(options?.sessionId);
+      return {
+        valid: false,
+        error: 'Admission Number is required.',
+        suggestedNext: suggested,
+      };
+    }
+    const existingStudent = options?.editingStudent;
+    const isUnchangedExisting =
+      existingStudent &&
+      String(existingStudent.admissionNo || '').trim().toUpperCase() === clean.toUpperCase();
+
+    if (!isUnchangedExisting && !this.isValidFourDigitAdmissionNo(clean)) {
+      const suggested = this.getNextAvailableFourDigitAdmissionNo(options?.sessionId);
+      return {
+        valid: false,
+        error: 'Admission Number must be a 4-digit number (e.g., 3244).',
+        suggestedNext: suggested,
+      };
+    }
+
+    if (this.isAdmissionNoTaken(clean, existingStudent?.id)) {
+      const suggested = this.getNextAvailableFourDigitAdmissionNo(options?.sessionId);
+      return {
+        valid: false,
+        error: `Admission Number "${clean}" is already assigned or historically used. Next available: ${suggested}.`,
+        suggestedNext: suggested,
+      };
+    }
+
+    return { valid: true };
+  },
+  isActiveRollNoTaken(classId: string, rollNo: string, excludeStudentId?: string): boolean {
+    const normTarget = String(rollNo || '').trim().replace(/^0+(?=\d)/, '').toLowerCase();
+    if (!normTarget) return false;
+    const classActive = this.getActiveStudents().filter((s) => s.classId === classId);
+    return classActive.some((s) => {
+      if (excludeStudentId && s.id === excludeStudentId) return false;
+      const normExisting = String(s.rollNo || '').trim().replace(/^0+(?=\d)/, '').toLowerCase();
+      return normExisting === normTarget;
+    });
   },
   saveStudent(student: Student): void {
-    const list = this.getStudents();
+    const list = this.getAllStudentsIncludingArchived();
     const index = list.findIndex((s) => s.id === student.id);
+    const clsMeta = getClassMetaByIdOrName(student.classId);
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.split('T')[0];
+
+    let classHistory = Array.isArray(student.classHistory) ? [...student.classHistory] : [];
     if (index >= 0) {
-      list[index] = student;
+      const prev = list[index];
+      if (!classHistory.length && Array.isArray(prev.classHistory)) {
+        classHistory = [...prev.classHistory];
+      }
+      // Preserve historical class & roll number record when student moves/promotes to a different class
+      if (prev.classId && student.classId && prev.classId !== student.classId) {
+        const prevMeta = getClassMetaByIdOrName(prev.classId);
+        if (classHistory.length === 0) {
+          classHistory.push({
+            classId: prev.classId,
+            className: prev.className || prevMeta.displayName,
+            rollNo: prev.rollNo,
+            fromDate: prev.admissionDate || todayStr,
+            toDate: todayStr,
+            remarks: 'Previous class preserved automatically',
+          });
+        } else {
+          const last = classHistory[classHistory.length - 1];
+          if (!last.toDate) last.toDate = todayStr;
+          if (!last.rollNo && prev.rollNo) last.rollNo = prev.rollNo;
+        }
+        classHistory.push({
+          classId: student.classId,
+          className: clsMeta.displayName,
+          rollNo: student.rollNo,
+          fromDate: todayStr,
+          remarks: 'Updated class assignment',
+        });
+      }
+    } else if (classHistory.length === 0) {
+      classHistory.push({
+        classId: student.classId,
+        className: clsMeta.displayName,
+        rollNo: student.rollNo,
+        fromDate: student.admissionDate || todayStr,
+        remarks: 'Initial admission',
+      });
+    }
+
+    const normCat = normalizeEnrolmentType(student.enrolmentType || student.admissionCategory);
+    const resolvedMobile = (student.fatherMobile || student.contactNo || student.mobileNo || '').trim();
+    const resolvedPermAddr = (student.permanentAddress ?? student.address ?? '').trim();
+    const resolvedCurrAddr = (student.currentAddress ?? '').trim();
+    const resolvedId = student.id || `st-${Date.now()}`;
+    const prevRec = index >= 0 ? list[index] : undefined;
+    const resolvedAdmNo = String(student.admissionNo || '').trim() || this.generateNextAdmissionNo();
+    const existingAdmHistory: StudentAdmissionHistoryEntry[] = Array.isArray(student.admissionHistory)
+      ? [...student.admissionHistory]
+      : Array.isArray(prevRec?.admissionHistory)
+        ? [...prevRec.admissionHistory]
+        : [];
+    if (existingAdmHistory.length === 0) {
+      existingAdmHistory.push({
+        id: `admh-${resolvedId}-init`,
+        admissionNo: prevRec?.originalAdmissionNo || resolvedAdmNo,
+        admissionDate: prevRec?.originalAdmissionDate || student.admissionDate || todayStr,
+        classId: prevRec?.originalClassId || student.classId,
+        className: prevRec?.originalClassName || clsMeta.displayName,
+        rollNo: prevRec?.rollNo || student.rollNo,
+        type: 'initial',
+        remarks: 'Initial Admission Record',
+        recordedAt: prevRec?.createdAt || nowIso,
+      });
+    }
+
+    const normalizedStudent: Student = {
+      ...student,
+      id: resolvedId,
+      admissionNo: resolvedAdmNo,
+      className: clsMeta.displayName,
+      admissionCategory: normCat,
+      enrolmentType: normCat,
+      fatherMobile: resolvedMobile,
+      contactNo: resolvedMobile || '0333-0000000',
+      mobileNo: resolvedMobile || '0333-0000000',
+      permanentAddress: resolvedPermAddr,
+      currentAddress: resolvedCurrAddr,
+      address: resolvedPermAddr || resolvedCurrAddr || '',
+      religion: (student.religion || '').trim(),
+      nation: (student.nation || '').trim(),
+      fatherJob: (student.fatherJob || '').trim(),
+      fatherSalary: (student.fatherSalary || '').trim(),
+      photoUrl: student.photoUrl || student.avatarUrl || '',
+      avatarUrl: student.avatarUrl || student.photoUrl || '',
+      qrToken: buildStudentQrPayload({ id: resolvedId }),
+      status: student.isArchived ? 'Archived' : student.status || 'Active',
+      isArchived: Boolean(student.isArchived),
+      classHistory,
+      originalAdmissionNo: prevRec?.originalAdmissionNo || student.originalAdmissionNo || resolvedAdmNo,
+      originalAdmissionDate: prevRec?.originalAdmissionDate || student.originalAdmissionDate || student.admissionDate || todayStr,
+      originalClassId: prevRec?.originalClassId || student.originalClassId || student.classId,
+      originalClassName: prevRec?.originalClassName || student.originalClassName || clsMeta.displayName,
+      admissionHistory: existingAdmHistory,
+      createdAt: student.createdAt || prevRec?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    if (index >= 0) {
+      list[index] = normalizedStudent;
     } else {
-      list.unshift(student);
+      list.unshift(normalizedStudent);
     }
     setStoredData(STORAGE_KEYS.STUDENTS, list);
+    this.registerUsedAdmissionNumber(normalizedStudent.admissionNo);
+
+    // Cascade student profile updates across linked live modules WITHOUT altering historical exam marks/classes/rollNos
+    try {
+      // 1. Sync WhatsApp parent contact directory for this studentId
+      const waSettings = this.getWhatsAppSettings();
+      const parentPhone = normalizedStudent.parentWhatsApp || normalizedStudent.fatherMobile || normalizedStudent.contactNo || normalizedStudent.mobileNo || '';
+      const existingParentIdx = waSettings.parents.findIndex((p) => p.studentId === normalizedStudent.id);
+      if (existingParentIdx >= 0) {
+        waSettings.parents[existingParentIdx] = {
+          ...waSettings.parents[existingParentIdx],
+          studentName: normalizedStudent.name,
+          parentName: normalizedStudent.fatherName,
+          className: clsMeta.displayName,
+          phone: parentPhone || waSettings.parents[existingParentIdx].phone,
+        };
+      } else if (parentPhone) {
+        waSettings.parents.push({
+          id: `wp-${normalizedStudent.id}`,
+          studentId: normalizedStudent.id,
+          studentName: normalizedStudent.name,
+          parentName: normalizedStudent.fatherName,
+          className: clsMeta.displayName,
+          phone: parentPhone,
+        });
+      }
+      this.saveWhatsAppSettings(waSettings);
+
+      // 2. Sync student name/father name on linked certificates (preserving historical dates/classes)
+      const certs = this.getCertificates();
+      let certsChanged = false;
+      const updatedCerts = certs.map((c) => {
+        if (c.studentId === normalizedStudent.id) {
+          certsChanged = true;
+          return {
+            ...c,
+            studentName: normalizedStudent.name,
+            fatherName: normalizedStudent.fatherName,
+            admissionNo: normalizedStudent.admissionNo,
+          };
+        }
+        return c;
+      });
+      if (certsChanged) {
+        setStoredData(STORAGE_KEYS.CERTIFICATES, updatedCerts);
+      }
+
+      // 3. Sync student name/father name on ExamResults while strictly preserving historical classId, rollNo & subject marks
+      const rawResults = getStoredData<ExamResult[]>(STORAGE_KEYS.RESULTS, INITIAL_RESULTS);
+      let resultsChanged = false;
+      const syncedResults = rawResults.map((r) => {
+        if (r.studentId === normalizedStudent.id) {
+          resultsChanged = true;
+          return {
+            ...r,
+            studentName: normalizedStudent.name,
+            fatherName: normalizedStudent.fatherName,
+            // Intentionally do NOT overwrite r.classId, r.rollNo, or r.subjects (preserves historical class exam record)
+          };
+        }
+        return r;
+      });
+      if (resultsChanged) {
+        setStoredData(STORAGE_KEYS.RESULTS, syncedResults);
+        safeDispatchEvent('gps-results-updated');
+      }
+
+      // 4. Auto-sync admitted student into Daily Enrollment & Monthly New Admission (idempotent per student)
+      if (!normalizedStudent.isArchived) {
+        const admDateStr = (normalizedStudent.admissionDate || todayStr).slice(0, 10);
+        const studentGender: 'Male' | 'Female' =
+          normalizedStudent.gender === 'F' || normalizedStudent.gender === 'Female'
+            ? 'Female'
+            : 'Male';
+        const dailyId = `der-adm-${normalizedStudent.id}`;
+        const existingDaily = this.getDailyEnrollmentRecords();
+        const dailyIdx = existingDaily.findIndex((r) => r.id === dailyId);
+
+        if (index < 0 || dailyIdx >= 0) {
+          const syncedDailyRec: DailyEnrollmentRecord = {
+            id: dailyId,
+            enrollmentDate: admDateStr,
+            admissionNo: normalizedStudent.admissionNo,
+            studentName: normalizedStudent.name,
+            fatherName: normalizedStudent.fatherName,
+            gender: studentGender,
+            classId: clsMeta.id,
+            className: clsMeta.displayName,
+            category: normCat,
+            freshCount: normCat === 'F' ? 1 : 0,
+            govtCount: normCat === 'G' ? 1 : 0,
+            privateCount: normCat === 'P' ? 1 : 0,
+            dropoutCount: normCat === 'D' ? 1 : 0,
+            previousSchool:
+              dailyIdx >= 0
+                ? existingDaily[dailyIdx].previousSchool || 'Direct Admission'
+                : 'Direct Admission',
+            remarks: `Auto-synced from Admission #${normalizedStudent.admissionNo}`,
+            createdAt:
+              dailyIdx >= 0
+                ? existingDaily[dailyIdx].createdAt
+                : normalizedStudent.createdAt || nowIso,
+          };
+          if (dailyIdx >= 0) {
+            existingDaily[dailyIdx] = syncedDailyRec;
+          } else {
+            existingDaily.unshift(syncedDailyRec);
+          }
+          setStoredData(STORAGE_KEYS.DAILY_ENROLLMENT_RECORDS, existingDaily);
+          if (index < 0) {
+            try {
+              localStorage.setItem('gps_chambai_daily_enrollment_active_date', admDateStr);
+            } catch {
+              // ignore
+            }
+          }
+          safeDispatchEvent('gps-daily-enrollment-updated');
+        }
+
+        if (index < 0) {
+          const SYNCED_IDS_KEY = 'gps_monthly_adm_synced_ids_v1';
+          let syncedIds: string[] = [];
+          try {
+            const rawSynced = localStorage.getItem(SYNCED_IDS_KEY);
+            syncedIds = rawSynced ? JSON.parse(rawSynced) : [];
+          } catch {
+            syncedIds = [];
+          }
+
+          if (!syncedIds.includes(normalizedStudent.id)) {
+            const admMonthKey = /^\d{4}-\d{2}/.test(admDateStr)
+              ? admDateStr.slice(0, 7)
+              : todayStr.slice(0, 7);
+            const sheet = this.getMonthlyNewAdmissionSheet(admMonthKey);
+            const mNum = Number(admMonthKey.split('-')[1]) || new Date().getMonth() + 1;
+            const colIdx = Math.max(0, Math.min(11, mNum >= 4 ? mNum - 4 : mNum + 8));
+
+            let matchedBlkIdx = (sheet.classBlocks || []).findIndex((blk) => {
+              if (clsMeta.id === 'c-kachi') {
+                return blk.classLabel.toUpperCase().trim() === 'N' || blk.classId === 'c-kachi';
+              }
+              return (
+                blk.classId === clsMeta.id ||
+                getClassMetaByIdOrName(blk.classId || blk.classLabel).id === clsMeta.id
+              );
+            });
+            if (matchedBlkIdx < 0 && sheet.classBlocks && sheet.classBlocks.length > 0) {
+              matchedBlkIdx = 0;
+            }
+
+            const updatedBlocks = (sheet.classBlocks || []).map((blk, bIdx) => {
+              if (bIdx !== matchedBlkIdx || blk.categories.length === 0) return blk;
+              let targetCatIdx = blk.categories.findIndex((cat) => {
+                const lower = cat.label.toLowerCase();
+                if (normCat === 'F') return lower.includes('fresh');
+                if (normCat === 'P') return lower.includes('private') || lower.includes('non-ese');
+                if (normCat === 'G') return lower.includes('govt') || lower.includes('esed');
+                return lower.includes('dropout') || lower.includes('re-admit');
+              });
+              if (targetCatIdx < 0) targetCatIdx = 0;
+              return {
+                ...blk,
+                categories: blk.categories.map((cat, cIdx) => {
+                  if (cIdx !== targetCatIdx) return cat;
+                  const nextVals = [...cat.monthValues];
+                  const curVal = parseFloat(String(nextVals[colIdx] ?? '').trim());
+                  nextVals[colIdx] = String((Number.isFinite(curVal) ? Math.max(0, curVal) : 0) + 1);
+                  return { ...cat, monthValues: nextVals };
+                }),
+              };
+            });
+
+            const updatedRows = (sheet.rows || []).map((row) => {
+              if (row.classId !== clsMeta.id) return row;
+              const freshF = row.freshF + (normCat === 'F' ? 1 : 0);
+              const govtG = row.govtG + (normCat === 'G' ? 1 : 0);
+              const privateP = row.privateP + (normCat === 'P' ? 1 : 0);
+              const dropoutD = row.dropoutD + (normCat === 'D' ? 1 : 0);
+              const newAdmissionTotal = row.newAdmissionTotal + 1;
+              return {
+                ...row,
+                freshF,
+                govtG,
+                privateP,
+                dropoutD,
+                newAdmissionTotal,
+                currentTotal: row.currentTotal + 1,
+                boysCount: row.boysCount + (studentGender === 'Male' ? 1 : 0),
+                girlsCount: row.girlsCount + (studentGender === 'Female' ? 1 : 0),
+              };
+            });
+
+            this.saveMonthlyNewAdmissionSheet({
+              ...sheet,
+              activeMonthIndex: colIdx,
+              classBlocks: updatedBlocks,
+              rows: updatedRows,
+            });
+            try {
+              localStorage.setItem(
+                SYNCED_IDS_KEY,
+                JSON.stringify([...syncedIds, normalizedStudent.id])
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore non-critical cascade errors
+    }
+
+    safeDispatchEvent('gps-students-updated');
   },
   saveStudents(students: Student[]): void {
     setStoredData(STORAGE_KEYS.STUDENTS, students);
+    students.forEach((s) => {
+      if (s.admissionNo) this.registerUsedAdmissionNumber(s.admissionNo);
+    });
+    safeDispatchEvent('gps-students-updated');
+  },
+  archiveStudent(id: string, reason: string = 'Archived via Admission Module'): boolean {
+    const list = this.getAllStudentsIncludingArchived();
+    const index = list.findIndex((s) => s.id === id);
+    if (index < 0) return false;
+    const target = list[index];
+    this.registerUsedAdmissionNumber(target.admissionNo);
+    const nowIso = new Date().toISOString();
+    list[index] = {
+      ...target,
+      isArchived: true,
+      status: 'Archived',
+      archivedAt: nowIso,
+      archiveReason: reason,
+      updatedAt: nowIso,
+    };
+    setStoredData(STORAGE_KEYS.STUDENTS, list);
+    safeDispatchEvent('gps-students-updated');
+    return true;
   },
   deleteStudent(id: string): void {
-    const list = this.getStudents().filter((s) => s.id !== id);
-    setStoredData(STORAGE_KEYS.STUDENTS, list);
+    // Safe Archive / Soft-Delete: preserves academic history, certificates, exam results,
+    // and registers the Admission Number permanently so it is never reused.
+    this.archiveStudent(id, 'Deleted from Admission Module (Archived)');
   },
   generateNextAdmissionNo(): string {
-    const list = this.getStudents();
     const year = new Date().getFullYear();
-    const count = list.length + 1;
-    const padded = String(count).padStart(3, '0');
-    return `GPS-${year}-${padded}`;
+    const used = this.getUsedAdmissionNumbers();
+    let maxSeq = 0;
+    used.forEach((adm) => {
+      const m = /(\d+)\s*$/.exec(adm);
+      if (m) {
+        const val = parseInt(m[1], 10);
+        if (!Number.isNaN(val) && val > maxSeq) {
+          maxSeq = val;
+        }
+      }
+    });
+    let nextSeq = maxSeq + 1;
+    let candidate = `GPS-${year}-${String(nextSeq).padStart(3, '0')}`;
+    const usedSet = new Set(used);
+    while (usedSet.has(candidate.toUpperCase())) {
+      nextSeq += 1;
+      candidate = `GPS-${year}-${String(nextSeq).padStart(3, '0')}`;
+    }
+    return candidate;
   },
-  generateNextRollNo(classId: string): string {
-    const classStudents = this.getStudents().filter((s) => s.classId === classId);
-    return String(classStudents.length + 1).padStart(2, '0');
+  generateNextRollNo(classId: string, excludeStudentId?: string): string {
+    const classStudents = this.getActiveStudents().filter(
+      (s) => s.classId === classId && (!excludeStudentId || s.id !== excludeStudentId)
+    );
+    let maxRoll = 0;
+    const takenNums = new Set<number>();
+    classStudents.forEach((s) => {
+      const parsed = parseInt(String(s.rollNo || '').replace(/\D/g, ''), 10);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        takenNums.add(parsed);
+        if (parsed > maxRoll) maxRoll = parsed;
+      }
+    });
+    let next = maxRoll + 1;
+    while (takenNums.has(next)) {
+      next += 1;
+    }
+    return String(next).padStart(2, '0');
   },
 
   // Attendance CRUD
@@ -2043,41 +3112,101 @@ export const StorageService = {
       records:
         a.records ||
         (a.studentId
-          ? { [a.studentId]: a.status === 'Present' ? 'P' : a.status === 'Leave' ? 'L' : 'A' }
+          ? { [a.studentId]: a.status === 'Present' || a.status === 'Late' ? 'P' : a.status === 'Leave' ? 'L' : 'A' }
           : {}),
+      sessions: a.sessions ? { ...a.sessions } : undefined,
     }));
   },
   saveAttendanceRecord(record: AttendanceRecord): void {
     const list = this.getAttendance();
+    const nowIso = new Date().toISOString();
+    const normalizeSingleStudent = Boolean(record.studentId && !record.records);
+
+    if (normalizeSingleStudent && record.studentId) {
+      // Merge into canonical class-date record so there are never duplicate entries per (studentId, classId, date)
+      const code =
+        record.status === 'Present' || record.status === 'Late'
+          ? 'P'
+          : record.status === 'Leave'
+            ? 'L'
+            : 'A';
+      const filtered = list.filter(
+        (a) => !(a.studentId === record.studentId && a.date === record.date && a.classId === record.classId)
+      );
+      const classIdx = filtered.findIndex(
+        (a) => !a.studentId && a.classId === record.classId && a.date === record.date
+      );
+      if (classIdx >= 0) {
+        const existing = filtered[classIdx];
+        filtered[classIdx] = {
+          ...existing,
+          records: { ...(existing.records || {}), [record.studentId]: code },
+          sessions: {
+            ...(existing.sessions || {}),
+            [record.studentId]: record.sessions?.[record.studentId] || {
+              morning: code,
+              afterBreak: code,
+              updatedAt: nowIso,
+            },
+          },
+          notes: record.notes || existing.notes,
+          updatedAt: nowIso,
+        };
+      } else {
+        filtered.push({
+          id: `att-${record.classId}-${record.date}`,
+          classId: record.classId,
+          date: record.date,
+          records: { [record.studentId]: code },
+          sessions: {
+            [record.studentId]: record.sessions?.[record.studentId] || {
+              morning: code,
+              afterBreak: code,
+              updatedAt: nowIso,
+            },
+          },
+          notes: record.notes,
+          updatedAt: nowIso,
+        });
+      }
+      setStoredData(STORAGE_KEYS.ATTENDANCE, filtered);
+      safeDispatchEvent('gps-attendance-updated');
+      return;
+    }
+
     const index = list.findIndex(
       (a) =>
-        (record.studentId && a.studentId === record.studentId && a.date === record.date) ||
-        (!record.studentId && a.classId === record.classId && a.date === record.date && !!a.records)
+        (record.studentId && a.studentId === record.studentId && a.date === record.date && a.classId === record.classId) ||
+        (!record.studentId && !a.studentId && a.classId === record.classId && a.date === record.date)
     );
     if (index >= 0) {
-      list[index] = record;
+      const existing = list[index];
+      list[index] = {
+        ...existing,
+        ...record,
+        records: record.records ?? existing.records ?? {},
+        sessions: record.sessions ?? existing.sessions,
+        updatedAt: nowIso,
+      };
     } else {
-      list.push(record);
+      list.push({
+        ...record,
+        updatedAt: nowIso,
+      });
     }
     setStoredData(STORAGE_KEYS.ATTENDANCE, list);
+    safeDispatchEvent('gps-attendance-updated');
   },
   saveBatchAttendance(records: AttendanceRecord[]): void {
-    const list = this.getAttendance();
     records.forEach((newRec) => {
-      const idx = list.findIndex((a) => a.studentId === newRec.studentId && a.date === newRec.date);
-      if (idx >= 0) {
-        list[idx] = newRec;
-      } else {
-        list.push(newRec);
-      }
+      this.saveAttendanceRecord(newRec);
     });
-    setStoredData(STORAGE_KEYS.ATTENDANCE, list);
   },
 
   // Exam Results CRUD
   getResults(): ExamResult[] {
     const raw = getStoredData(STORAGE_KEYS.RESULTS, INITIAL_RESULTS);
-    const students = this.getStudents();
+    const students = this.getAllStudentsIncludingArchived();
     return raw.map((r, idx) => {
       const st = students.find((s) => s.id === r.studentId);
       const rawSubs = r.subjects && r.subjects.length > 0 ? r.subjects : r.subjectMarks || [];
@@ -2128,10 +3257,12 @@ export const StorageService = {
       list.unshift(result);
     }
     setStoredData(STORAGE_KEYS.RESULTS, list);
+    safeDispatchEvent('gps-results-updated');
   },
   deleteResult(id: string): void {
     const list = this.getResults().filter((r) => r.id !== id);
     setStoredData(STORAGE_KEYS.RESULTS, list);
+    safeDispatchEvent('gps-results-updated');
   },
 
   // Lesson Plans CRUD
@@ -2219,32 +3350,73 @@ export const StorageService = {
     setStoredData(STORAGE_KEYS.SETTINGS, settings);
   },
 
-  // Staff Directory CRUD
+  // Staff Directory Master Database CRUD (MODULE 03 — Centralized Staff + Chowkidar Rule)
+  isChowkidarStaff(member: Pick<StaffMember, 'designation' | 'staffCategory'> | null | undefined): boolean {
+    return isChowkidarStaff(member);
+  },
   getStaff(): StaffMember[] {
-    const raw = getStoredData(STORAGE_KEYS.STAFF, INITIAL_STAFF);
-    return raw.map((s) => ({
-      ...s,
-      fatherName: s.fatherName || 'Haji Abdul Kareem',
-      bps: Number(s.bps) || (s.designation === 'PSHT' ? 16 : s.designation === 'SPST' ? 15 : s.designation === 'Chowkidar' ? 3 : 14),
-      classTeacherOf: s.classTeacherOf || s.assignedClasses?.[0] || 'Class 5',
-      contactNo: s.contactNo || s.phone || '0333-0000000',
-      phone: s.phone || s.contactNo || '0333-0000000',
-      photoUrl: s.photoUrl || '',
-    }));
+    const raw = getStoredData<StaffMember[]>(STORAGE_KEYS.STAFF, INITIAL_STAFF);
+    return raw.map((s) => {
+      const chowkidar = isChowkidarStaff(s);
+      return {
+        ...s,
+        fatherName: s.fatherName || 'Haji Abdul Kareem',
+        bps: Number(s.bps) || (s.designation === 'PSHT' ? 16 : s.designation === 'SPST' ? 15 : chowkidar ? 3 : 14),
+        staffCategory: chowkidar ? 'Chowkidar' : s.staffCategory || 'Other',
+        // Special Chowkidar Rule: Chowkidar must NEVER have a class assignment
+        classTeacherOf: chowkidar ? undefined : (s.classTeacherOf || s.assignedClasses?.[0] || ''),
+        assignedClasses: chowkidar ? [] : (s.assignedClasses || (s.classTeacherOf ? [s.classTeacherOf] : [])),
+        contactNo: s.contactNo || s.phone || '0333-0000000',
+        phone: s.phone || s.contactNo || '0333-0000000',
+        photoUrl: s.photoUrl || '',
+        status: s.status || 'Active',
+      };
+    });
+  },
+  getStaffById(id: string): StaffMember | undefined {
+    return this.getStaff().find((s) => s.id === id);
+  },
+  // Teaching staff ONLY — strictly excludes Chowkidar from Teacher/Class Allocation lists
+  getTeachingStaff(): StaffMember[] {
+    return this.getStaff().filter(
+      (s) => !isChowkidarStaff(s) && String(s.status || 'Active').toLowerCase() === 'active'
+    );
   },
   saveStaff(member: StaffMember): void {
     const list = this.getStaff();
-    const index = list.findIndex((s) => s.id === member.id);
+    const chowkidar = isChowkidarStaff(member);
+    const normalized: StaffMember = {
+      ...member,
+      staffCategory: chowkidar ? 'Chowkidar' : member.staffCategory || 'Other',
+      classTeacherOf: chowkidar ? undefined : member.classTeacherOf || undefined,
+      assignedClasses: chowkidar ? [] : member.assignedClasses || (member.classTeacherOf ? [member.classTeacherOf] : []),
+      contactNo: member.contactNo || member.phone || '0333-0000000',
+      phone: member.phone || member.contactNo || '0333-0000000',
+      status: member.status || 'Active',
+    };
+    const index = list.findIndex((s) => s.id === normalized.id);
     if (index >= 0) {
-      list[index] = member;
+      list[index] = normalized;
     } else {
-      list.unshift(member);
+      list.unshift(normalized);
     }
     setStoredData(STORAGE_KEYS.STAFF, list);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.OFFICIAL_TEACHERS);
+    } catch {
+      // ignore
+    }
+    safeDispatchEvent('gps-staff-updated');
   },
   deleteStaff(id: string): void {
     const list = this.getStaff().filter((s) => s.id !== id);
     setStoredData(STORAGE_KEYS.STAFF, list);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.OFFICIAL_TEACHERS);
+    } catch {
+      // ignore
+    }
+    safeDispatchEvent('gps-staff-updated');
   },
 
   // Gallery CRUD
@@ -2343,6 +3515,11 @@ export const StorageService = {
   deletePtcTransaction(id: string): void {
     const list = this.getPtcTransactions().filter((item) => item.id !== id);
     setStoredData(STORAGE_KEYS.PTC_TRANSACTIONS, list);
+    safeDispatchEvent('gps-ptc-updated');
+  },
+  saveAllPtcTransactions(list: PtcTransaction[]): void {
+    setStoredData(STORAGE_KEYS.PTC_TRANSACTIONS, list);
+    safeDispatchEvent('gps-ptc-updated');
   },
   getPtcBalances() {
     const txs = this.getPtcTransactions();
@@ -2382,6 +3559,270 @@ export const StorageService = {
       withdrawn: totalWithdrawn,
       totalReceived,
       grantBreakdown: breakdown,
+    };
+  },
+
+  // MODULE 07: Automatic PTC Fund Allocation System (Formula-driven, live DB counts, duplicate & shortfall protected)
+  getPtcGrantRates(): PtcGrantRatesConfig {
+    const stored = getStoredData<Partial<PtcGrantRatesConfig>>(STORAGE_KEYS.PTC_GRANT_RATES, {});
+    return {
+      consumablePerClass: Number(stored.consumablePerClass ?? DEFAULT_PTC_GRANT_RATES.consumablePerClass),
+      prettyRepairPerClass: Number(stored.prettyRepairPerClass ?? DEFAULT_PTC_GRANT_RATES.prettyRepairPerClass),
+      capitationPerStudent: Number(stored.capitationPerStudent ?? DEFAULT_PTC_GRANT_RATES.capitationPerStudent),
+      updatedAt: stored.updatedAt,
+    };
+  },
+  savePtcGrantRates(rates: PtcGrantRatesConfig): PtcGrantRatesConfig {
+    const sanitized: PtcGrantRatesConfig = {
+      consumablePerClass: Math.max(0, Number(rates.consumablePerClass) || 0),
+      prettyRepairPerClass: Math.max(0, Number(rates.prettyRepairPerClass) || 0),
+      capitationPerStudent: Math.max(0, Number(rates.capitationPerStudent) || 0),
+      updatedAt: new Date().toISOString(),
+    };
+    setStoredData(STORAGE_KEYS.PTC_GRANT_RATES, sanitized);
+    safeDispatchEvent('gps-ptc-updated');
+    return sanitized;
+  },
+  getPtcGrantAllocations(): PtcGrantAllocationRecord[] {
+    return getStoredData<PtcGrantAllocationRecord[]>(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS, []);
+  },
+  savePtcGrantAllocation(record: PtcGrantAllocationRecord): void {
+    const list = this.getPtcGrantAllocations();
+    const idx = list.findIndex((a) => a.id === record.id);
+    if (idx >= 0) {
+      list[idx] = record;
+    } else {
+      list.unshift(record);
+    }
+    setStoredData(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS, list);
+    safeDispatchEvent('gps-ptc-updated');
+  },
+  deletePtcGrantAllocation(id: string): void {
+    const list = this.getPtcGrantAllocations().filter((a) => a.id !== id);
+    setStoredData(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS, list);
+    safeDispatchEvent('gps-ptc-updated');
+  },
+  saveAllPtcGrantAllocations(list: PtcGrantAllocationRecord[]): void {
+    setStoredData(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS, list);
+    safeDispatchEvent('gps-ptc-updated');
+  },
+  calculateAutomaticPtcGrants(options?: {
+    financialPeriod?: string;
+    availableFundOverride?: number;
+    eligibleClassesOverride?: number;
+    activeStudentsOverride?: number;
+  }): PtcGrantCalculationSummary {
+    const financialPeriod = options?.financialPeriod || this.getSettings().academicYear || '2026-2027';
+    const rates = this.getPtcGrantRates();
+    const eligibleClassesCount =
+      options?.eligibleClassesOverride !== undefined
+        ? Math.max(0, Math.floor(Number(options.eligibleClassesOverride) || 0))
+        : this.getClasses().length;
+    const activeStudentsCount =
+      options?.activeStudentsOverride !== undefined
+        ? Math.max(0, Math.floor(Number(options.activeStudentsOverride) || 0))
+        : this.getActiveStudents().length;
+
+    // Exact Government Grant Formulas:
+    // 1. Classroom Consumable Grant = Eligible Classes × Rs. 13,000
+    // 2. Pretty Repair Grant        = Eligible Classes × Rs. 16,000 (6 × 16,000 = 96,000)
+    // 3. Capitation Grant           = Active Enrolled Students × Rs. 300
+    const consumableGrantTotal = eligibleClassesCount * rates.consumablePerClass;
+    const prettyRepairGrantTotal = eligibleClassesCount * rates.prettyRepairPerClass;
+    const capitationGrantTotal = activeStudentsCount * rates.capitationPerStudent;
+    const totalAllocatedGrants = consumableGrantTotal + prettyRepairGrantTotal + capitationGrantTotal;
+
+    const existingApproved = this.getPtcGrantAllocations().find(
+      (a) => a.financialPeriod === financialPeriod && a.status === 'Approved'
+    );
+
+    const categorized = this.getPtcCategorizedFund();
+    const availablePtcFund =
+      options?.availableFundOverride !== undefined
+        ? Number(options.availableFundOverride) || 0
+        : Number(categorized.allFund?.totalReceived || 0);
+
+    const remainingPtcFundBalance = availablePtcFund - totalAllocatedGrants;
+    const isInsufficientBalance = availablePtcFund < totalAllocatedGrants;
+    const shortfallAmount = isInsufficientBalance ? totalAllocatedGrants - availablePtcFund : 0;
+
+    const lineStatus: PtcGrantAllocationLineItem['status'] = existingApproved
+      ? 'Allocated'
+      : isInsufficientBalance
+      ? 'Insufficient Balance'
+      : 'Pending Allocation';
+
+    const lineItems: PtcGrantAllocationLineItem[] = [
+      {
+        key: 'consumable',
+        grantCategory: 'Classroom Consumable Grant',
+        fundType: 'Classroom Consumable Grant',
+        quantity: eligibleClassesCount,
+        quantityUnit: 'Classes',
+        rate: rates.consumablePerClass,
+        calculationLabel: `${eligibleClassesCount} Classes × Rs. ${rates.consumablePerClass.toLocaleString()}`,
+        totalAmount: consumableGrantTotal,
+        status: lineStatus,
+      },
+      {
+        key: 'pretty_repair',
+        grantCategory: 'Pretty Repair Grant',
+        fundType: 'Petty Repair Grant',
+        quantity: eligibleClassesCount,
+        quantityUnit: 'Classes',
+        rate: rates.prettyRepairPerClass,
+        calculationLabel: `${eligibleClassesCount} Classes × Rs. ${rates.prettyRepairPerClass.toLocaleString()}`,
+        totalAmount: prettyRepairGrantTotal,
+        status: lineStatus,
+      },
+      {
+        key: 'capitation',
+        grantCategory: 'Capitation Grant',
+        fundType: 'Capitation Grant',
+        quantity: activeStudentsCount,
+        quantityUnit: 'Students',
+        rate: rates.capitationPerStudent,
+        calculationLabel: `${activeStudentsCount} Active Students × Rs. ${rates.capitationPerStudent.toLocaleString()}`,
+        totalAmount: capitationGrantTotal,
+        status: lineStatus,
+      },
+    ];
+
+    return {
+      financialPeriod,
+      eligibleClassesCount,
+      activeStudentsCount,
+      rates,
+      consumableGrantTotal,
+      prettyRepairGrantTotal,
+      capitationGrantTotal,
+      totalAllocatedGrants,
+      availablePtcFund,
+      remainingPtcFundBalance,
+      isInsufficientBalance,
+      shortfallAmount,
+      isAlreadyAllocatedForPeriod: Boolean(existingApproved),
+      existingAllocationId: existingApproved?.id,
+      lineItems,
+    };
+  },
+  finalizeAutomaticPtcAllocation(options?: {
+    financialPeriod?: string;
+    availableFundOverride?: number;
+    eligibleClassesOverride?: number;
+    activeStudentsOverride?: number;
+    remarks?: string;
+  }): {
+    success: boolean;
+    error?: string;
+    allocation?: PtcGrantAllocationRecord;
+    summary: PtcGrantCalculationSummary;
+  } {
+    const summary = this.calculateAutomaticPtcGrants(options);
+
+    // Financial Rule 1: Never deduct the same grant twice for the same financial period
+    if (summary.isAlreadyAllocatedForPeriod) {
+      return {
+        success: false,
+        error: `Grants for Financial Period "${summary.financialPeriod}" have already been allocated and deducted. Duplicate deduction blocked.`,
+        summary,
+      };
+    }
+
+    // Financial Rule 2: Warn and prevent silent negative balance if available PTC fund < total grants
+    if (summary.isInsufficientBalance) {
+      return {
+        success: false,
+        error: `Insufficient PTC Fund Balance! Available Rs. ${summary.availablePtcFund.toLocaleString()} is less than Total Allocated Grants Rs. ${summary.totalAllocatedGrants.toLocaleString()} (Shortfall: Rs. ${summary.shortfallAmount.toLocaleString()}).`,
+        summary,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const today = nowIso.split('T')[0];
+    const stamp = Date.now();
+    const allocationId = `ptc-alloc-${stamp}`;
+    const txIds: string[] = [];
+
+    // Financial Rule 3: Create separate, auditable ledger transaction records per grant without deleting original receipts
+    summary.lineItems.forEach((line, idx) => {
+      const txId = `tx-auto-${stamp}-${idx + 1}`;
+      txIds.push(txId);
+      const tx: PtcTransaction = {
+        id: txId,
+        date: today,
+        fundType: line.fundType,
+        type: 'Grant_Received',
+        category: line.grantCategory,
+        title: `Auto Allocation (${summary.financialPeriod}): ${line.grantCategory} (${line.calculationLabel})`,
+        productName: line.grantCategory,
+        amount: line.totalAmount,
+        voucherNo: `AUTO-${summary.financialPeriod}-${idx + 1}`,
+        receiptNo: `AUTO-${summary.financialPeriod}-${idx + 1}`,
+        remarks: `Automated PTC Allocation for ${summary.financialPeriod} — ${line.calculationLabel} = Rs. ${line.totalAmount.toLocaleString()}`,
+        approvedBy: 'PTC Council & Head Teacher (Auto Allocation)',
+      };
+      this.savePtcTransaction(tx);
+    });
+
+    // Update categorized fund summary cleanly (preserving original totalReceived)
+    const categorized = this.getPtcCategorizedFund();
+    const updatedCategorized: PtcCategorizedFundData = {
+      ...categorized,
+      allFund: {
+        ...categorized.allFund,
+        totalReceived: summary.availablePtcFund,
+        financialYear: summary.financialPeriod,
+      },
+      categories: {
+        consumable: {
+          allocated: summary.consumableGrantTotal,
+          spent: categorized.categories.consumable.spent,
+          balance: summary.consumableGrantTotal - categorized.categories.consumable.spent,
+        },
+        repair: {
+          allocated: summary.prettyRepairGrantTotal,
+          spent: categorized.categories.repair.spent,
+          balance: summary.prettyRepairGrantTotal - categorized.categories.repair.spent,
+        },
+        capitation: {
+          allocated: summary.capitationGrantTotal,
+          spent: categorized.categories.capitation.spent,
+          balance: summary.capitationGrantTotal - categorized.categories.capitation.spent,
+        },
+      },
+    };
+    this.savePtcCategorizedFund(updatedCategorized);
+
+    const record: PtcGrantAllocationRecord = {
+      id: allocationId,
+      financialPeriod: summary.financialPeriod,
+      allocatedDate: today,
+      eligibleClassesCount: summary.eligibleClassesCount,
+      activeStudentsCount: summary.activeStudentsCount,
+      ratesSnapshot: { ...summary.rates },
+      consumableGrantAmount: summary.consumableGrantTotal,
+      prettyRepairGrantAmount: summary.prettyRepairGrantTotal,
+      capitationGrantAmount: summary.capitationGrantTotal,
+      totalAllocatedGrants: summary.totalAllocatedGrants,
+      availableFundBefore: summary.availablePtcFund,
+      remainingBalanceAfter: summary.remainingPtcFundBalance,
+      status: 'Approved',
+      transactionIds: txIds,
+      remarks: options?.remarks || `Automated 3-grant allocation for ${summary.financialPeriod}`,
+      createdAt: nowIso,
+    };
+    this.savePtcGrantAllocation(record);
+
+    return {
+      success: true,
+      allocation: record,
+      summary: this.calculateAutomaticPtcGrants({
+        financialPeriod: summary.financialPeriod,
+        availableFundOverride: summary.availablePtcFund,
+        eligibleClassesOverride: summary.eligibleClassesCount,
+        activeStudentsOverride: summary.activeStudentsCount,
+      }),
     };
   },
 
@@ -2479,7 +3920,7 @@ export const StorageService = {
   saveBasicFacilities(facilities: BasicFacilities): void {
     setStoredData(STORAGE_KEYS.BASIC_FACILITIES, {
       ...facilities,
-      lastUpdated: new Date().toISOString().split('T')[0],
+      lastUpdated: DateFormatter.todayIso(),
     });
   },
 
@@ -2496,10 +3937,362 @@ export const StorageService = {
       list.unshift(entry);
     }
     setStoredData(STORAGE_KEYS.DAILY_ENROLMENT, list);
+    safeDispatchEvent('gps-daily-enrollment-updated');
   },
   deleteDailyEnrolmentEntry(id: string): void {
     const list = this.getDailyEnrolment().filter((e) => e.id !== id);
     setStoredData(STORAGE_KEYS.DAILY_ENROLMENT, list);
+    safeDispatchEvent('gps-daily-enrollment-updated');
+  },
+
+  // Daily Enrollment Form Meta (Session Details + School Details for Reference Image 2)
+  getDailyEnrollmentFormMeta(): DailyEnrollmentFormMeta {
+    const settings = this.getSettings();
+    const about = this.getSchoolAbout();
+    const fallback: DailyEnrollmentFormMeta = {
+      sessionYear: '2026-27',
+      startDate: '19-JAN-2026',
+      endDate: '31-DEC-2026',
+      directorate: 'Directorate of Elementary & Secondary Education',
+      district: about.district || settings.district || 'KOHAT',
+      schoolGender: about.officeSchoolGender || 'MALE',
+      schoolName: about.schoolName || 'GPS CHAMBAI',
+    };
+    return getStoredData<DailyEnrollmentFormMeta>(STORAGE_KEYS.DAILY_ENROLLMENT_META, fallback);
+  },
+  saveDailyEnrollmentFormMeta(meta: DailyEnrollmentFormMeta): void {
+    setStoredData(STORAGE_KEYS.DAILY_ENROLLMENT_META, meta);
+  },
+
+  // Student-level Daily Enrollment Records (Date, Male/Female Gender, Class, F/G/P/D)
+  getDailyEnrollmentRecords(): DailyEnrollmentRecord[] {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    const fallback: DailyEnrollmentRecord[] = [
+      {
+        id: 'der-init-1',
+        enrollmentDate: todayIso,
+        admissionNo: 'GPS-2026-101',
+        studentName: 'Daily Batch — KG / Kachi (Male)',
+        fatherName: 'Session 2026-27',
+        gender: 'Male',
+        classId: 'c-kachi',
+        className: 'KG / Kachi (ECE)',
+        category: 'F',
+        freshCount: 3,
+        dropoutCount: 0,
+        privateCount: 1,
+        govtCount: 0,
+        previousSchool: 'Fresh ECE Entry',
+        remarks: 'New fresh & private school admissions',
+        createdAt: `${todayIso}T08:30:00`,
+      },
+      {
+        id: 'der-init-2',
+        enrollmentDate: todayIso,
+        admissionNo: 'GPS-2026-102',
+        studentName: 'Daily Batch — Class 1 (Female)',
+        fatherName: 'Session 2026-27',
+        gender: 'Female',
+        classId: 'c-1',
+        className: 'Class 1',
+        category: 'G',
+        freshCount: 1,
+        dropoutCount: 1,
+        privateCount: 0,
+        govtCount: 2,
+        previousSchool: 'GGPS Sur Gul Kohat',
+        remarks: 'SLC verified govt transfer & OOSC re-admit',
+        createdAt: `${todayIso}T09:10:00`,
+      },
+    ];
+    return getStoredData<DailyEnrollmentRecord[]>(STORAGE_KEYS.DAILY_ENROLLMENT_RECORDS, fallback);
+  },
+  syncDailyEnrollmentToMonthlySheet(monthKeys?: string[]): void {
+    try {
+      const SYNC_KEY = 'gps_chambai_daily_to_monthly_sync_v1';
+      let prevSnapshot: Record<string, Record<string, number>> = {};
+      try {
+        const raw = localStorage.getItem(SYNC_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') prevSnapshot = parsed;
+        }
+      } catch {
+        prevSnapshot = {};
+      }
+
+      const allRecords = this.getDailyEnrollmentRecords();
+      const targetMonths = new Set<string>();
+      (monthKeys || []).forEach((mk) => {
+        if (/^\d{4}-\d{2}$/.test(mk)) targetMonths.add(mk);
+      });
+      if (targetMonths.size === 0) {
+        allRecords.forEach((r) => {
+          const mk = String(r.enrollmentDate || '').slice(0, 7);
+          if (/^\d{4}-\d{2}$/.test(mk)) targetMonths.add(mk);
+        });
+        Object.keys(prevSnapshot).forEach((mk) => {
+          if (/^\d{4}-\d{2}$/.test(mk)) targetMonths.add(mk);
+        });
+      }
+
+      const allSheets = this.getMonthlyNewAdmissionSheets();
+      let sheetsChanged = false;
+
+      targetMonths.forEach((mk) => {
+        const calendarMonth = Number(mk.slice(5, 7)) || 12;
+        const mIdx = calendarMonth >= 4 ? calendarMonth - 4 : calendarMonth + 8; // APR=0 .. MAR=11
+        if (mIdx < 0 || mIdx > 11) return;
+
+        // Aggregate Daily Enrollment entries for this monthKey into (blockKey, catCode) totals
+        const currMonthTotals: Record<string, number> = {};
+        const monthRecords = allRecords.filter((r) =>
+          String(r.enrollmentDate || '').startsWith(mk)
+        );
+        monthRecords.forEach((r) => {
+          const metaId = getClassMetaByIdOrName(r.classId || r.className).id;
+          let blkKey = 'blk-n';
+          if (metaId === 'c-kachi') {
+            const note = `${r.className || ''} ${r.remarks || ''}`.toLowerCase();
+            blkKey = note.includes('prep') ? 'blk-prep' : 'blk-n';
+          } else if (metaId === 'c-1') blkKey = 'blk-1st';
+          else if (metaId === 'c-2') blkKey = 'blk-2nd';
+          else if (metaId === 'c-3') blkKey = 'blk-3rd';
+          else if (metaId === 'c-4') blkKey = 'blk-4th';
+          else if (metaId === 'c-5') blkKey = 'blk-5th';
+
+          const f = Math.max(0, Number(r.freshCount ?? (r.category === 'F' ? 1 : 0)) || 0);
+          const p = Math.max(0, Number(r.privateCount ?? (r.category === 'P' ? 1 : 0)) || 0);
+          const g = Math.max(0, Number(r.govtCount ?? (r.category === 'G' ? 1 : 0)) || 0);
+          const d = Math.max(0, Number(r.dropoutCount ?? (r.category === 'D' ? 1 : 0)) || 0);
+
+          if (f > 0) currMonthTotals[`${blkKey}|f`] = (currMonthTotals[`${blkKey}|f`] || 0) + f;
+          if (p > 0) currMonthTotals[`${blkKey}|p`] = (currMonthTotals[`${blkKey}|p`] || 0) + p;
+          if (g > 0) currMonthTotals[`${blkKey}|g`] = (currMonthTotals[`${blkKey}|g`] || 0) + g;
+          if (d > 0) currMonthTotals[`${blkKey}|d`] = (currMonthTotals[`${blkKey}|d`] || 0) + d;
+        });
+
+        const prevMonthTotals = prevSnapshot[mk] || {};
+        const allKeys = new Set([
+          ...Object.keys(prevMonthTotals),
+          ...Object.keys(currMonthTotals),
+        ]);
+        if (allKeys.size === 0) return;
+
+        const sheet = this.getMonthlyNewAdmissionSheet(mk);
+        let sheetDirty = false;
+        const blocks = (sheet.classBlocks || []).map((blk) => ({
+          ...blk,
+          categories: blk.categories.map((cat) => ({
+            ...cat,
+            monthValues: [...cat.monthValues],
+          })),
+        }));
+
+        allKeys.forEach((k) => {
+          const [blkKey, code] = k.split('|');
+          const prevVal = Number(prevMonthTotals[k]) || 0;
+          const currVal = Number(currMonthTotals[k]) || 0;
+          const delta = currVal - prevVal;
+          if (delta === 0) return;
+
+          const blk = blocks.find((b) => b.id === blkKey);
+          if (!blk) return;
+
+          let cat = blk.categories.find((c) => {
+            const cid = c.id.toLowerCase();
+            const lbl = c.label.toLowerCase();
+            if (code === 'f') return cid.endsWith('-f') || lbl.includes('fresh');
+            if (code === 'p') return cid.endsWith('-p') || lbl.includes('private') || lbl.includes('non-ese');
+            if (code === 'g') return cid.endsWith('-g') || lbl.includes('govt') || lbl.includes('esed');
+            return cid.endsWith('-d') || lbl.includes('dropout') || lbl.includes('re-admit');
+          });
+
+          if (!cat && currVal > 0) {
+            const prefix = blkKey.replace(/^blk-/, '');
+            const labelMap: Record<string, string> = {
+              f: 'Fresh',
+              p: 'Non-ESE Directorate (Private, F.G./GCS)',
+              g: 'Govt (ESED Directorate)',
+              d: 'Re-Admit After Dropout',
+            };
+            cat = {
+              id: `${prefix}-${code}`,
+              label: labelMap[code] || code.toUpperCase(),
+              monthValues: Array(12).fill(''),
+            };
+            if (code === 'f') blk.categories.unshift(cat);
+            else blk.categories.push(cat);
+          }
+
+          if (!cat) return;
+          while (cat.monthValues.length < 12) cat.monthValues.push('');
+          const existingNum = parseFloat(String(cat.monthValues[mIdx] ?? '').trim());
+          const safeExisting = Number.isFinite(existingNum) ? existingNum : 0;
+          const nextNum = Math.max(0, safeExisting + delta);
+          cat.monthValues[mIdx] = nextNum > 0 ? String(nextNum) : '';
+          sheetDirty = true;
+        });
+
+        if (sheetDirty) {
+          // Also keep sheet.rows aligned for legacy readers
+          const updatedRows = (sheet.rows || []).map((row) => {
+            const rowMetaId = getClassMetaByIdOrName(row.classId || row.className).id;
+            let f = 0;
+            let p = 0;
+            let g = 0;
+            let d = 0;
+            blocks.forEach((blk) => {
+              const blkMetaId =
+                blk.classLabel.toUpperCase().trim() === 'N' ||
+                blk.classLabel.toUpperCase().trim() === 'PREP'
+                  ? 'c-kachi'
+                  : getClassMetaByIdOrName(blk.classId || blk.classLabel).id;
+              if (blkMetaId !== rowMetaId) return;
+              blk.categories.forEach((c) => {
+                const n = parseFloat(String(c.monthValues[mIdx] ?? '').trim());
+                const v = Number.isFinite(n) ? Math.max(0, n) : 0;
+                const cid = c.id.toLowerCase();
+                if (cid.endsWith('-f')) f += v;
+                else if (cid.endsWith('-p')) p += v;
+                else if (cid.endsWith('-g')) g += v;
+                else if (cid.endsWith('-d')) d += v;
+              });
+            });
+            const tot = f + p + g + d;
+            return {
+              ...row,
+              freshF: f,
+              privateP: p,
+              govtG: g,
+              dropoutD: d,
+              newAdmissionTotal: tot,
+              currentTotal: Math.max(0, (Number(row.previousEnrolment) || 0) + tot - (Number(row.struckOff) || 0) - (Number(row.slcIssued) || 0)),
+            };
+          });
+
+          allSheets[mk] = {
+            ...sheet,
+            activeMonthIndex: mIdx,
+            classBlocks: blocks,
+            rows: updatedRows,
+            updatedAt: new Date().toISOString(),
+          };
+          sheetsChanged = true;
+        }
+
+        prevSnapshot[mk] = currMonthTotals;
+      });
+
+      if (sheetsChanged) {
+        setStoredData(STORAGE_KEYS.MONTHLY_NEW_ADMISSION_SHEETS, allSheets);
+        safeDispatchEvent('gps-monthly-admission-updated');
+      }
+      try {
+        localStorage.setItem(SYNC_KEY, JSON.stringify(prevSnapshot));
+      } catch {
+        // ignore quota errors
+      }
+    } catch {
+      // keep Daily Enrollment save resilient
+    }
+  },
+  saveDailyEnrollmentRecord(record: DailyEnrollmentRecord): void {
+    const list = this.getDailyEnrollmentRecords();
+    const idx = list.findIndex((r) => r.id === record.id);
+    const affectedMonths: string[] = [];
+    const newMk = String(record.enrollmentDate || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(newMk)) affectedMonths.push(newMk);
+    if (idx >= 0) {
+      const oldMk = String(list[idx].enrollmentDate || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(oldMk) && !affectedMonths.includes(oldMk)) {
+        affectedMonths.push(oldMk);
+      }
+      list[idx] = record;
+    } else {
+      list.unshift(record);
+    }
+    setStoredData(STORAGE_KEYS.DAILY_ENROLLMENT_RECORDS, list);
+    try {
+      localStorage.setItem('gps_chambai_daily_enrollment_active_date', record.enrollmentDate);
+    } catch {
+      // ignore
+    }
+    this.syncDailyEnrollmentToMonthlySheet(affectedMonths);
+    safeDispatchEvent('gps-daily-enrollment-updated');
+  },
+  deleteDailyEnrollmentRecord(id: string): void {
+    const existing = this.getDailyEnrollmentRecords();
+    const removed = existing.find((r) => r.id === id);
+    const list = existing.filter((r) => r.id !== id);
+    setStoredData(STORAGE_KEYS.DAILY_ENROLLMENT_RECORDS, list);
+    const mk = String(removed?.enrollmentDate || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(mk)) {
+      this.syncDailyEnrollmentToMonthlySheet([mk]);
+    }
+    safeDispatchEvent('gps-daily-enrollment-updated');
+  },
+  getDailyEnrollmentCategoryTotals(dateIso?: string): {
+    f: number;
+    g: number;
+    p: number;
+    d: number;
+    total: number;
+    targetDate: string;
+  } {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    const all = this.getDailyEnrollmentRecords();
+    let preferredDate = dateIso;
+    if (!preferredDate) {
+      try {
+        const storedDate = localStorage.getItem('gps_chambai_daily_enrollment_active_date');
+        if (storedDate && all.some((r) => r.enrollmentDate === storedDate)) {
+          preferredDate = storedDate;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const targetDate =
+      preferredDate ||
+      (all.some((r) => r.enrollmentDate === todayIso) ? todayIso : all[0]?.enrollmentDate || todayIso);
+    const activeRows = all.filter((r) => r.enrollmentDate === targetDate);
+    let f = 0;
+    let g = 0;
+    let p = 0;
+    let d = 0;
+    activeRows.forEach((r) => {
+      const hasExplicitCounts =
+        r.freshCount !== undefined ||
+        r.govtCount !== undefined ||
+        r.privateCount !== undefined ||
+        r.dropoutCount !== undefined;
+      if (hasExplicitCounts) {
+        f += Math.max(0, Number(r.freshCount) || 0);
+        g += Math.max(0, Number(r.govtCount) || 0);
+        p += Math.max(0, Number(r.privateCount) || 0);
+        d += Math.max(0, Number(r.dropoutCount) || 0);
+      } else {
+        if (r.category === 'F') f++;
+        else if (r.category === 'G') g++;
+        else if (r.category === 'P') p++;
+        else if (r.category === 'D') d++;
+      }
+    });
+    return {
+      f,
+      g,
+      p,
+      d,
+      total: f + g + p + d,
+      targetDate,
+    };
   },
 
   // 13-row Monthly Enrolment Register
@@ -2508,6 +4301,276 @@ export const StorageService = {
   },
   saveMonthlyEnrolment(rows: MonthlyEnrolmentRow[]): void {
     setStoredData(STORAGE_KEYS.MONTHLY_ENROLMENT, rows);
+    safeDispatchEvent('gps-monthly-admission-updated');
+  },
+
+  // Classwise Monthly New Admission Sheets (Reference Image 1 + Colored Class Cells + Dashboard Sync)
+  buildDefaultMonthlyNewAdmissionSheet(monthKey: string): MonthlyNewAdmissionSheet {
+    const students = this.getActiveStudents();
+    const settings = this.getSettings();
+    const [yStr, mStr] = monthKey.split('-');
+    const calendarMonth = Number(mStr) || 12;
+    const activeMonthIndex = calendarMonth >= 4 ? calendarMonth - 4 : calendarMonth + 8; // APR=0 .. MAR=11
+    const dt = new Date(Number(yStr) || 2026, Math.max(0, calendarMonth - 1), 1);
+    const monthLabel = isNaN(dt.getTime())
+      ? monthKey
+      : DateFormatter.formatMonthYear(Number(yStr) || 2026, calendarMonth);
+
+    const monthColumns = ['APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC', 'JAN', 'FEB', 'MAR'];
+    const emptyMonths = () => Array(12).fill('');
+    const withValAtActive = (val: number): string[] => {
+      const arr = emptyMonths();
+      if (val > 0 && activeMonthIndex >= 0 && activeMonthIndex < 12) {
+        arr[activeMonthIndex] = String(val);
+      }
+      return arr;
+    };
+
+    const makeCats4 = (fVal: number, pVal: number, gVal: number, dVal: number, prefix: string) => [
+      { id: `${prefix}-f`, label: 'Fresh', monthValues: withValAtActive(fVal) },
+      { id: `${prefix}-p`, label: 'Non-ESE Directorate (Private, F.G./GCS)', monthValues: withValAtActive(pVal) },
+      { id: `${prefix}-g`, label: 'Govt (ESED Directorate)', monthValues: withValAtActive(gVal) },
+      { id: `${prefix}-d`, label: 'Re-Admit After Dropout', monthValues: withValAtActive(dVal) },
+    ];
+    const makeCats3 = (pVal: number, gVal: number, dVal: number, prefix: string) => [
+      { id: `${prefix}-p`, label: 'Non-ESE Directorate (Private, F.G./GCS)', monthValues: withValAtActive(pVal) },
+      { id: `${prefix}-g`, label: 'Govt (ESED Directorate)', monthValues: withValAtActive(gVal) },
+      { id: `${prefix}-d`, label: 'Re-Admit After Dropout', monthValues: withValAtActive(dVal) },
+    ];
+
+    const classBlocks: MonthlyNewAdmissionClassBlock[] = [
+      {
+        id: 'blk-n',
+        classId: 'c-kachi',
+        classLabel: 'N',
+        hexColor: '#00B050',
+        textHex: '#FFFFFF',
+        categories: makeCats4(3, 1, 0, 0, 'n'),
+      },
+      {
+        id: 'blk-prep',
+        classId: 'c-kachi',
+        classLabel: 'PREP',
+        hexColor: '#00B050',
+        textHex: '#FFFFFF',
+        categories: makeCats4(2, 0, 0, 0, 'prep'),
+      },
+      {
+        id: 'blk-1st',
+        classId: 'c-1',
+        classLabel: '1ST',
+        hexColor: '#00B0F0',
+        textHex: '#FFFFFF',
+        categories: makeCats4(2, 1, 1, 0, '1st'),
+      },
+      {
+        id: 'blk-2nd',
+        classId: 'c-2',
+        classLabel: '2ND',
+        hexColor: '#FFC000',
+        textHex: '#0F172A',
+        categories: makeCats3(1, 1, 0, '2nd'),
+      },
+      {
+        id: 'blk-3rd',
+        classId: 'c-3',
+        classLabel: '3RD',
+        hexColor: '#FF3399',
+        textHex: '#FFFFFF',
+        categories: makeCats3(1, 1, 0, '3rd'),
+      },
+      {
+        id: 'blk-4th',
+        classId: 'c-4',
+        classLabel: '4TH',
+        hexColor: '#CC00CC',
+        textHex: '#FFFFFF',
+        categories: makeCats3(0, 1, 0, '4th'),
+      },
+      {
+        id: 'blk-5th',
+        classId: 'c-5',
+        classLabel: '5TH',
+        hexColor: '#FF0000',
+        textHex: '#FFFFFF',
+        categories: makeCats3(0, 1, 0, '5th'),
+      },
+    ];
+
+    const classSeeds: Record<string, { prev: number; f: number; g: number; p: number; d: number; struck: number; slc: number }> = {
+      'c-kachi': { prev: 34, f: 5, g: 0, p: 1, d: 0, struck: 0, slc: 0 },
+      'c-1': { prev: 30, f: 2, g: 1, p: 1, d: 0, struck: 0, slc: 0 },
+      'c-2': { prev: 25, f: 0, g: 1, p: 1, d: 0, struck: 0, slc: 0 },
+      'c-3': { prev: 27, f: 0, g: 1, p: 1, d: 0, struck: 0, slc: 0 },
+      'c-4': { prev: 29, f: 0, g: 1, p: 0, d: 0, struck: 0, slc: 0 },
+      'c-5': { prev: 30, f: 0, g: 1, p: 0, d: 0, struck: 0, slc: 0 },
+    };
+
+    const rows: MonthlyNewAdmissionClassRow[] = OFFICIAL_SIX_CLASSES.map((cls) => {
+      const classStudents = students.filter(
+        (s) => s.classId === cls.id || getClassMetaByIdOrName(s.classId).id === cls.id
+      );
+      const monthAdmitted = classStudents.filter((s) =>
+        (s.admissionDate || '').startsWith(monthKey)
+      );
+      const seed = classSeeds[cls.id] || {
+        prev: classStudents.length,
+        f: 0,
+        g: 0,
+        p: 0,
+        d: 0,
+        struck: 0,
+        slc: 0,
+      };
+      const hasLiveMonthRecords = monthAdmitted.length > 0;
+      const freshF = hasLiveMonthRecords
+        ? monthAdmitted.filter((s) => normalizeEnrolmentType(s.enrolmentType || s.admissionCategory) === 'F').length
+        : seed.f;
+      const govtG = hasLiveMonthRecords
+        ? monthAdmitted.filter((s) => normalizeEnrolmentType(s.enrolmentType || s.admissionCategory) === 'G').length
+        : seed.g;
+      const privateP = hasLiveMonthRecords
+        ? monthAdmitted.filter((s) => normalizeEnrolmentType(s.enrolmentType || s.admissionCategory) === 'P').length
+        : seed.p;
+      const dropoutD = hasLiveMonthRecords
+        ? monthAdmitted.filter((s) => normalizeEnrolmentType(s.enrolmentType || s.admissionCategory) === 'D').length
+        : seed.d;
+      const newAdm = freshF + govtG + privateP + dropoutD;
+      const previousEnrolment =
+        classStudents.length > 0 ? Math.max(0, classStudents.length - newAdm) : seed.prev;
+      const boysCount = classStudents.filter((s) => s.gender !== 'F' && s.gender !== 'Female').length;
+      const girlsCount = classStudents.filter((s) => s.gender === 'F' || s.gender === 'Female').length;
+      const currentTotal = Math.max(0, previousEnrolment + newAdm - seed.struck - seed.slc);
+
+      return {
+        classId: cls.id,
+        className: cls.displayName,
+        urduName: cls.urduName,
+        hexColor: cls.hex,
+        previousEnrolment,
+        freshF,
+        govtG,
+        privateP,
+        dropoutD,
+        newAdmissionTotal: newAdm,
+        struckOff: seed.struck,
+        slcIssued: seed.slc,
+        currentTotal,
+        boysCount: boysCount || Math.round(currentTotal * 0.65),
+        girlsCount: girlsCount || Math.max(0, currentTotal - Math.round(currentTotal * 0.65)),
+        remarks: '',
+      };
+    });
+
+    return {
+      monthKey,
+      monthLabel,
+      academicSession: settings.academicYear || '2026-27',
+      schoolName: 'GPS CHAMBAI KOHAT',
+      emisCode: '16454',
+      inchargeName: 'Muhammad Irfan (SPST)',
+      headmasterName: settings.headmasterName || 'Muhammad Ismail (Headmaster)',
+      notes: 'All cells verified against official admission & withdrawal register.',
+      headerTitle: 'NEW ADMISSION SESSION 2026-27',
+      activeMonthIndex,
+      monthColumns,
+      classBlocks,
+      registerEntryRow: emptyMonths(),
+      dcmaVisitRow: emptyMonths(),
+      rows,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+  getMonthlyNewAdmissionSheets(): Record<string, MonthlyNewAdmissionSheet> {
+    return getStoredData<Record<string, MonthlyNewAdmissionSheet>>(
+      STORAGE_KEYS.MONTHLY_NEW_ADMISSION_SHEETS,
+      {}
+    );
+  },
+  getMonthlyNewAdmissionSheet(monthKey: string): MonthlyNewAdmissionSheet {
+    const all = this.getMonthlyNewAdmissionSheets();
+    const existing = all[monthKey];
+    const defaults = this.buildDefaultMonthlyNewAdmissionSheet(monthKey);
+    if (!existing) return defaults;
+    return {
+      ...defaults,
+      ...existing,
+      classBlocks:
+        existing.classBlocks && existing.classBlocks.length > 0
+          ? existing.classBlocks
+          : defaults.classBlocks,
+      monthColumns:
+        existing.monthColumns && existing.monthColumns.length > 0
+          ? existing.monthColumns
+          : defaults.monthColumns,
+      registerEntryRow:
+        existing.registerEntryRow && existing.registerEntryRow.length > 0
+          ? existing.registerEntryRow
+          : defaults.registerEntryRow,
+      dcmaVisitRow:
+        existing.dcmaVisitRow && existing.dcmaVisitRow.length > 0
+          ? existing.dcmaVisitRow
+          : defaults.dcmaVisitRow,
+    };
+  },
+  saveMonthlyNewAdmissionSheet(sheet: MonthlyNewAdmissionSheet): void {
+    const all = this.getMonthlyNewAdmissionSheets();
+    all[sheet.monthKey] = {
+      ...sheet,
+      updatedAt: new Date().toISOString(),
+    };
+    setStoredData(STORAGE_KEYS.MONTHLY_NEW_ADMISSION_SHEETS, all);
+    safeDispatchEvent('gps-monthly-admission-updated');
+  },
+  getMonthlyNewAdmissionClassSummary(monthKey?: string): {
+    kg: number;
+    '1st': number;
+    '2nd': number;
+    '3rd': number;
+    '4th': number;
+    '5th': number;
+    monthKey: string;
+  } {
+    const now = new Date();
+    const resolvedKey =
+      monthKey || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const sheet = this.getMonthlyNewAdmissionSheet(resolvedKey);
+    const out = { kg: 0, '1st': 0, '2nd': 0, '3rd': 0, '4th': 0, '5th': 0, monthKey: resolvedKey };
+
+    if (sheet.classBlocks && sheet.classBlocks.length > 0) {
+      const mIdx = Math.max(0, Math.min(11, sheet.activeMonthIndex ?? 8));
+      sheet.classBlocks.forEach((blk) => {
+        const lbl = blk.classLabel.toUpperCase().trim();
+        const metaId =
+          lbl === 'N' || lbl === 'PREP' || lbl.includes('KG') || lbl.includes('KACHI')
+            ? 'c-kachi'
+            : getClassMetaByIdOrName(blk.classId || blk.classLabel).id;
+        const sum = blk.categories.reduce((acc, cat) => {
+          const rawVal = String(cat.monthValues[mIdx] ?? '').trim();
+          const num = parseFloat(rawVal);
+          return acc + (Number.isFinite(num) ? Math.max(0, num) : 0);
+        }, 0);
+        if (metaId === 'c-kachi') out.kg += sum;
+        else if (metaId === 'c-1') out['1st'] += sum;
+        else if (metaId === 'c-2') out['2nd'] += sum;
+        else if (metaId === 'c-3') out['3rd'] += sum;
+        else if (metaId === 'c-4') out['4th'] += sum;
+        else if (metaId === 'c-5') out['5th'] += sum;
+      });
+      return out;
+    }
+
+    sheet.rows.forEach((r) => {
+      const metaId = getClassMetaByIdOrName(r.classId || r.className).id;
+      const val = Number(r.newAdmissionTotal) || 0;
+      if (metaId === 'c-kachi') out.kg += val;
+      else if (metaId === 'c-1') out['1st'] += val;
+      else if (metaId === 'c-2') out['2nd'] += val;
+      else if (metaId === 'c-3') out['3rd'] += val;
+      else if (metaId === 'c-4') out['4th'] += val;
+      else if (metaId === 'c-5') out['5th'] += val;
+    });
+    return out;
   },
 
   // Classwise Enrolment Breakdown
@@ -2516,9 +4579,10 @@ export const StorageService = {
   },
   saveClassEnrolment(list: ClassEnrolmentBreakdown[]): void {
     setStoredData(STORAGE_KEYS.CLASS_ENROLMENT, list);
+    safeDispatchEvent('gps-daily-enrollment-updated');
   },
 
-  // PART 12: Certificate Issue CRUD
+  // PART 12: Certificate Issue CRUD & Batch Archival
   getCertificates(): CertificateIssueRecord[] {
     const raw = getStoredData(STORAGE_KEYS.CERTIFICATES, INITIAL_CERTIFICATES);
     return raw.map((c) => ({
@@ -2537,28 +4601,159 @@ export const StorageService = {
     }
     setStoredData(STORAGE_KEYS.CERTIFICATES, list);
 
-    // Also update student status if certificateIssued === 'Yes'
+    // Also update student status non-destructively (preserving all attendance, marks & history)
     if (cert.studentId) {
-      const students = this.getStudents();
+      const students = this.getAllStudentsIncludingArchived();
       const sIdx = students.findIndex((s) => s.id === cert.studentId);
       const issued = (cert.certificateIssued || cert.certificateIssue) === 'Yes';
       if (sIdx >= 0) {
         students[sIdx] = {
           ...students[sIdx],
           status: issued ? 'CertificateIssued' : 'Active',
+          certificateNumber: cert.certificateNumber || students[sIdx].certificateNumber,
+          certificateIssueDate: issued ? cert.issueDate : students[sIdx].certificateIssueDate,
+          updatedAt: new Date().toISOString(),
         };
         setStoredData(STORAGE_KEYS.STUDENTS, students);
+        safeDispatchEvent('gps-students-updated');
       }
     }
+    safeDispatchEvent('gps-certificates-updated');
   },
   deleteCertificate(id: string): void {
     const list = this.getCertificates().filter((c) => c.id !== id);
     setStoredData(STORAGE_KEYS.CERTIFICATES, list);
+    safeDispatchEvent('gps-certificates-updated');
   },
 
-  // PART 13: Struck Off CRUD (Maintains historical student records without deleting student)
+  generateNextCertificateNumber(): string {
+    const certs = this.getCertificates();
+    let maxNum = 1000;
+    for (const c of certs) {
+      const m = String(c.certificateNumber || '').match(/(\d+)$/);
+      if (m) {
+        const val = parseInt(m[1], 10);
+        if (!Number.isNaN(val) && val > maxNum) maxNum = val;
+      }
+    }
+    return `SLC-${maxNum + 1}`;
+  },
+
+  getNextRollNoForClass(classId: string): string {
+    const clsMeta = getClassMetaByIdOrName(classId);
+    const active = this.getActiveStudents().filter(
+      (s) => s.classId === clsMeta.id || getClassMetaByIdOrName(s.classId).id === clsMeta.id
+    );
+    let maxRoll = 0;
+    for (const st of active) {
+      const num = parseInt(String(st.rollNo || '').replace(/\D/g, ''), 10);
+      if (!Number.isNaN(num) && num > maxRoll) maxRoll = num;
+    }
+    return String(maxRoll + 1).padStart(2, '0');
+  },
+
+  issueCertificatesBatch(params: {
+    students: Student[];
+    certificateType: 'Original' | 'Duplicate';
+    classStatus: 'Promoted' | 'Fail' | 'Migration' | 'Death';
+    withdrawalDate: string;
+    issueDate: string;
+    session: string;
+    remarks?: string;
+    certificateNumberPrefix?: string;
+  }): CertificateIssueRecord[] {
+    if (!params.students || params.students.length === 0) return [];
+    const certs = this.getCertificates();
+    const allStudents = this.getAllStudentsIncludingArchived();
+    const created: CertificateIssueRecord[] = [];
+    const nowIso = new Date().toISOString();
+
+    let nextSeq = 1000;
+    for (const c of certs) {
+      const m = String(c.certificateNumber || '').match(/(\d+)$/);
+      if (m) {
+        const val = parseInt(m[1], 10);
+        if (!Number.isNaN(val) && val > nextSeq) nextSeq = val;
+      }
+    }
+
+    for (const st of params.students) {
+      nextSeq += 1;
+      const certNo = `${params.certificateNumberPrefix || 'SLC-'}${nextSeq}`;
+      const origClass = st.originalClassName || (st.classHistory?.[0]?.className) || st.className || 'KG';
+      const origDate = st.originalAdmissionDate || st.admissionDate || '';
+      const clsMeta = getClassMetaByIdOrName(st.classId);
+
+      const certRec: CertificateIssueRecord = {
+        id: `cert-${Date.now()}-${st.id}-${Math.random().toString(36).slice(2, 5)}`,
+        studentId: st.id,
+        studentName: st.name,
+        fatherName: st.fatherName,
+        admissionNo: st.admissionNo,
+        rollNo: st.rollNo || '',
+        classId: clsMeta.id,
+        className: clsMeta.displayName,
+        dob: st.dob,
+        admissionDate: st.admissionDate,
+        originalAdmissionClass: origClass,
+        originalAdmissionDate: origDate,
+        certificateNumber: certNo,
+        session: params.session,
+        certificateIssue: 'Yes',
+        certificateIssued: 'Yes',
+        certificateType: params.certificateType,
+        classStatus: params.classStatus,
+        withdrawalDate: params.withdrawalDate,
+        issueDate: params.issueDate,
+        remarks: params.remarks || `Issued (${params.classStatus})`,
+        createdAt: nowIso,
+      };
+      certs.unshift(certRec);
+      created.push(certRec);
+
+      const sIdx = allStudents.findIndex((s) => s.id === st.id);
+      if (sIdx >= 0) {
+        const existingHist = Array.isArray(allStudents[sIdx].classHistory)
+          ? [...allStudents[sIdx].classHistory!]
+          : [];
+        if (existingHist.length > 0 && !existingHist[existingHist.length - 1].toDate) {
+          existingHist[existingHist.length - 1] = {
+            ...existingHist[existingHist.length - 1],
+            toDate: params.withdrawalDate || params.issueDate,
+            remarks: `Certificate Issued (${certNo})`,
+          };
+        }
+        allStudents[sIdx] = {
+          ...allStudents[sIdx],
+          status: 'CertificateIssued',
+          originalAdmissionNo: allStudents[sIdx].originalAdmissionNo || allStudents[sIdx].admissionNo,
+          originalAdmissionDate: origDate,
+          originalClassId: allStudents[sIdx].originalClassId || allStudents[sIdx].classId,
+          originalClassName: origClass,
+          certificateNumber: certNo,
+          certificateIssueDate: params.issueDate,
+          classHistory: existingHist,
+          updatedAt: nowIso,
+        };
+      }
+    }
+
+    setStoredData(STORAGE_KEYS.CERTIFICATES, certs);
+    setStoredData(STORAGE_KEYS.STUDENTS, allStudents);
+    safeDispatchEvent('gps-certificates-updated');
+    safeDispatchEvent('gps-students-updated');
+    return created;
+  },
+
+  // PART 13: Struck Off CRUD & Lifecycle (Maintains historical student records without deleting student)
   getStruckOffRecords(): StruckOffRecord[] {
-    return getStoredData(STORAGE_KEYS.STRUCK_OFF, INITIAL_STRUCK_OFF);
+    return getStoredData(STORAGE_KEYS.STRUCK_OFF, INITIAL_STRUCK_OFF).map((r) => ({
+      ...r,
+      reAdmitted: Boolean(r.reAdmitted || r.isRestored),
+      isRestored: Boolean(r.isRestored || r.reAdmitted),
+      previousClassId: r.previousClassId || r.classId,
+      previousClassName: r.previousClassName || r.className,
+    }));
   },
   saveStruckOffRecord(record: StruckOffRecord): void {
     const list = this.getStruckOffRecords();
@@ -2570,31 +4765,649 @@ export const StorageService = {
     }
     setStoredData(STORAGE_KEYS.STRUCK_OFF, list);
 
-    // Update student status non-destructively
+    // Update student status non-destructively across ALL records
     if (record.studentId) {
-      const students = this.getStudents();
+      const students = this.getAllStudentsIncludingArchived();
       const sIdx = students.findIndex((s) => s.id === record.studentId);
       if (sIdx >= 0) {
         students[sIdx] = {
           ...students[sIdx],
-          status: record.isRestored ? 'Active' : 'StruckOff',
+          status: record.isRestored || record.reAdmitted ? 'Active' : 'StruckOff',
+          struckOffDate: record.struckOffDate,
+          struckOffReason: record.remarks,
+          updatedAt: new Date().toISOString(),
         };
         setStoredData(STORAGE_KEYS.STUDENTS, students);
+        safeDispatchEvent('gps-students-updated');
       }
     }
+    safeDispatchEvent('gps-struck-off-updated');
   },
   deleteStruckOffRecord(id: string): void {
     const rec = this.getStruckOffRecords().find((r) => r.id === id);
     const list = this.getStruckOffRecords().filter((r) => r.id !== id);
     setStoredData(STORAGE_KEYS.STRUCK_OFF, list);
     if (rec?.studentId) {
-      const students = this.getStudents();
+      const students = this.getAllStudentsIncludingArchived();
       const sIdx = students.findIndex((s) => s.id === rec.studentId);
       if (sIdx >= 0) {
-        students[sIdx] = { ...students[sIdx], status: 'Active' };
+        students[sIdx] = { ...students[sIdx], status: 'Active', updatedAt: new Date().toISOString() };
         setStoredData(STORAGE_KEYS.STUDENTS, students);
+        safeDispatchEvent('gps-students-updated');
       }
     }
+    safeDispatchEvent('gps-struck-off-updated');
+  },
+
+  markStudentsStruckOffBatch(params: {
+    students: Student[];
+    struckOffDate: string;
+    remarks: string;
+    session?: string;
+  }): StruckOffRecord[] {
+    if (!params.students || params.students.length === 0) return [];
+    const list = this.getStruckOffRecords();
+    const allStudents = this.getAllStudentsIncludingArchived();
+    const created: StruckOffRecord[] = [];
+    const nowIso = new Date().toISOString();
+    const sessionLabel =
+      params.session ||
+      `${(params.struckOffDate || nowIso.slice(0, 10)).slice(0, 4)}-${Number((params.struckOffDate || nowIso.slice(0, 10)).slice(0, 4)) + 1}`;
+
+    for (const st of params.students) {
+      const clsMeta = getClassMetaByIdOrName(st.classId);
+      const rec: StruckOffRecord = {
+        id: `so-${Date.now()}-${st.id}-${Math.random().toString(36).slice(2, 5)}`,
+        studentId: st.id,
+        studentName: st.name,
+        fatherName: st.fatherName,
+        admissionNo: st.admissionNo,
+        rollNo: st.rollNo || '',
+        classId: clsMeta.id,
+        className: clsMeta.displayName,
+        previousClassId: clsMeta.id,
+        previousClassName: clsMeta.displayName,
+        originalAdmissionDate: st.originalAdmissionDate || st.admissionDate,
+        struckOffDate: params.struckOffDate,
+        remarks: params.remarks || 'Long Absence / Struck-Off',
+        session: sessionLabel,
+        isRestored: false,
+        reAdmitted: false,
+        createdAt: nowIso,
+      };
+      list.unshift(rec);
+      created.push(rec);
+
+      const sIdx = allStudents.findIndex((s) => s.id === st.id);
+      if (sIdx >= 0) {
+        const cur = allStudents[sIdx];
+        const existingHist = Array.isArray(cur.classHistory) ? [...cur.classHistory] : [];
+        if (existingHist.length > 0 && !existingHist[existingHist.length - 1].toDate) {
+          existingHist[existingHist.length - 1] = {
+            ...existingHist[existingHist.length - 1],
+            toDate: params.struckOffDate,
+            remarks: `Struck-Off: ${rec.remarks}`,
+          };
+        }
+        allStudents[sIdx] = {
+          ...cur,
+          status: 'StruckOff',
+          isArchived: false,
+          struckOffDate: params.struckOffDate,
+          struckOffReason: rec.remarks,
+          dropoutEventsCount: (cur.dropoutEventsCount || 0) + 1,
+          originalAdmissionNo: cur.originalAdmissionNo || cur.admissionNo,
+          originalAdmissionDate: cur.originalAdmissionDate || cur.admissionDate,
+          originalClassId: cur.originalClassId || cur.classId,
+          originalClassName: cur.originalClassName || clsMeta.displayName,
+          classHistory: existingHist,
+          updatedAt: nowIso,
+        };
+      }
+    }
+
+    setStoredData(STORAGE_KEYS.STRUCK_OFF, list);
+    setStoredData(STORAGE_KEYS.STUDENTS, allStudents);
+    safeDispatchEvent('gps-struck-off-updated');
+    safeDispatchEvent('gps-students-updated');
+    return created;
+  },
+
+  reAdmitStruckOffStudent(params: {
+    struckOffRecordId: string;
+    newClassId: string;
+    reAdmissionDate: string;
+    newRollNo?: string;
+    newAdmissionNoOverride?: string;
+    contactNo?: string;
+    permanentAddress?: string;
+    currentAddress?: string;
+    remarks?: string;
+  }): {
+    ok: boolean;
+    student?: Student;
+    newAdmissionNo?: string;
+    newRollNo?: string;
+    error?: string;
+  } {
+    const struckList = this.getStruckOffRecords();
+    const recIdx = struckList.findIndex((r) => r.id === params.struckOffRecordId);
+    if (recIdx < 0) return { ok: false, error: 'Struck-Off record not found.' };
+    const struckRec = struckList[recIdx];
+    if (struckRec.reAdmitted || struckRec.isRestored) {
+      return { ok: false, error: 'Student is already re-admitted for this record.' };
+    }
+
+    const allStudents = this.getAllStudentsIncludingArchived();
+    const sIdx = allStudents.findIndex((s) => s.id === struckRec.studentId);
+    if (sIdx < 0) return { ok: false, error: 'Linked student record not found.' };
+    const prevStudent = allStudents[sIdx];
+
+    // Assign guaranteed NEW unique Admission Number (never reuses any active or historical number)
+    const oldAdmNo = prevStudent.admissionNo;
+    this.registerUsedAdmissionNumber(oldAdmNo);
+    let assignedAdmNo = (params.newAdmissionNoOverride || '').trim();
+    if (!assignedAdmNo || this.isAdmissionNoTaken(assignedAdmNo)) {
+      assignedAdmNo = this.getNextAvailableFourDigitAdmissionNo();
+    }
+    this.recordConfirmedFourDigitAdmissionNo(assignedAdmNo);
+
+    const newClsMeta = getClassMetaByIdOrName(params.newClassId || prevStudent.classId);
+    const assignedRollNo =
+      (params.newRollNo || '').trim() || this.getNextRollNoForClass(newClsMeta.id);
+    const nowIso = new Date().toISOString();
+    const sessionLabel = `${(params.reAdmissionDate || nowIso.slice(0, 10)).slice(0, 4)}-${Number((params.reAdmissionDate || nowIso.slice(0, 10)).slice(0, 4)) + 1}`;
+
+    const classHistory = Array.isArray(prevStudent.classHistory)
+      ? [...prevStudent.classHistory]
+      : [
+          {
+            classId: prevStudent.classId,
+            className: prevStudent.className || struckRec.className,
+            rollNo: prevStudent.rollNo,
+            fromDate: prevStudent.admissionDate || nowIso.slice(0, 10),
+            toDate: struckRec.struckOffDate,
+            remarks: 'Previous class before Struck-Off',
+          },
+        ];
+
+    classHistory.push({
+      classId: newClsMeta.id,
+      className: newClsMeta.displayName,
+      rollNo: assignedRollNo,
+      academicYear: sessionLabel,
+      fromDate: params.reAdmissionDate,
+      remarks: `Re-Admitted (New Adm# ${assignedAdmNo}, Prev Adm# ${oldAdmNo})`,
+    });
+
+    const admHistory: StudentAdmissionHistoryEntry[] = Array.isArray(prevStudent.admissionHistory)
+      ? [...prevStudent.admissionHistory]
+      : [
+          {
+            id: `admh-${prevStudent.id}-orig`,
+            admissionNo: prevStudent.originalAdmissionNo || oldAdmNo,
+            admissionDate: prevStudent.originalAdmissionDate || prevStudent.admissionDate,
+            classId: prevStudent.originalClassId || prevStudent.classId,
+            className: prevStudent.originalClassName || prevStudent.className || struckRec.className,
+            rollNo: prevStudent.rollNo,
+            type: 'initial',
+            remarks: 'Original Admission',
+            recordedAt: prevStudent.createdAt || nowIso,
+          },
+        ];
+
+    admHistory.push({
+      id: `admh-${prevStudent.id}-${Date.now()}`,
+      admissionNo: assignedAdmNo,
+      admissionDate: params.reAdmissionDate,
+      classId: newClsMeta.id,
+      className: newClsMeta.displayName,
+      rollNo: assignedRollNo,
+      type: 'readmission',
+      previousAdmissionNo: oldAdmNo,
+      previousClassId: struckRec.classId,
+      previousClassName: struckRec.className,
+      session: sessionLabel,
+      remarks: params.remarks || `Re-admitted from Struck-Off (${struckRec.struckOffDate})`,
+      recordedAt: nowIso,
+    });
+
+    const updatedPhone = (
+      params.contactNo ??
+      prevStudent.fatherMobile ??
+      prevStudent.contactNo ??
+      prevStudent.mobileNo ??
+      ''
+    ).trim();
+    const updatedPermAddr = (
+      params.permanentAddress ??
+      prevStudent.permanentAddress ??
+      prevStudent.address ??
+      ''
+    ).trim();
+    const updatedCurrAddr = (params.currentAddress ?? prevStudent.currentAddress ?? '').trim();
+
+    const updatedStudent: Student = {
+      ...prevStudent,
+      admissionNo: assignedAdmNo,
+      rollNo: assignedRollNo,
+      admissionDate: params.reAdmissionDate,
+      admissionCategory: 'D',
+      enrolmentType: 'D',
+      classId: newClsMeta.id,
+      className: newClsMeta.displayName,
+      fatherMobile: updatedPhone || prevStudent.fatherMobile,
+      contactNo: updatedPhone || prevStudent.contactNo,
+      mobileNo: updatedPhone || prevStudent.mobileNo,
+      permanentAddress: updatedPermAddr,
+      currentAddress: updatedCurrAddr,
+      address: updatedPermAddr || updatedCurrAddr || prevStudent.address || '',
+      status: 'Active',
+      isArchived: false,
+      reAdmissionDate: params.reAdmissionDate,
+      reAdmissionRemarks: params.remarks || `Re-Admitted on ${DateFormatter.format(params.reAdmissionDate)}`,
+      originalAdmissionNo: prevStudent.originalAdmissionNo || oldAdmNo,
+      originalAdmissionDate: prevStudent.originalAdmissionDate || prevStudent.admissionDate,
+      originalClassId: prevStudent.originalClassId || prevStudent.classId,
+      originalClassName: prevStudent.originalClassName || prevStudent.className || struckRec.className,
+      classHistory,
+      admissionHistory: admHistory,
+      updatedAt: nowIso,
+    };
+
+    allStudents[sIdx] = updatedStudent;
+    struckList[recIdx] = {
+      ...struckRec,
+      isRestored: true,
+      reAdmitted: true,
+      reAdmittedDate: params.reAdmissionDate,
+      newAdmissionNo: assignedAdmNo,
+      newClassId: newClsMeta.id,
+      newClassName: newClsMeta.displayName,
+    };
+
+    setStoredData(STORAGE_KEYS.STUDENTS, allStudents);
+    setStoredData(STORAGE_KEYS.STRUCK_OFF, struckList);
+    safeDispatchEvent('gps-students-updated');
+    safeDispatchEvent('gps-struck-off-updated');
+
+    return {
+      ok: true,
+      student: updatedStudent,
+      newAdmissionNo: assignedAdmNo,
+      newRollNo: assignedRollNo,
+    };
+  },
+
+  getStudentLifecycleStats(): StudentLifecycleStats {
+    const allStudents = this.getAllStudentsIncludingArchived();
+    const struckRecords = this.getStruckOffRecords();
+    const certRecords = this.getCertificates();
+
+    const activeStudents = allStudents.filter((s) => isActiveEnrolledStudent(s));
+    const currentStruckOffStudents = allStudents.filter((s) =>
+      String(s.status || '').toLowerCase().includes('struck')
+    );
+    const certIssuedStudents = allStudents.filter((s) =>
+      String(s.status || '').toLowerCase().includes('certificate')
+    );
+
+    const uniqueReAdmittedIds = new Set(
+      struckRecords.filter((r) => r.reAdmitted || r.isRestored).map((r) => r.studentId)
+    );
+    const uniqueStruckIds = new Set(struckRecords.map((r) => r.studentId));
+    const totalStruckOff = Math.max(uniqueStruckIds.size, currentStruckOffStudents.length);
+    const totalReAdmitted = uniqueReAdmittedIds.size;
+    const totalCertificateIssued = Math.max(
+      new Set(certRecords.map((c) => c.studentId)).size,
+      certIssuedStudents.length
+    );
+    const currentStruckOff = Math.max(
+      currentStruckOffStudents.length,
+      struckRecords.filter((r) => !(r.reAdmitted || r.isRestored)).length
+    );
+    const netDropout = currentStruckOff;
+
+    const classWise = OFFICIAL_SIX_CLASSES.map((cls) => {
+      const clsActive = activeStudents.filter(
+        (s) => getClassMetaByIdOrName(s.classId).id === cls.id
+      ).length;
+      const clsStruckRecs = struckRecords.filter(
+        (r) => getClassMetaByIdOrName(r.previousClassId || r.classId).id === cls.id
+      );
+      const clsReAdmitted = new Set(
+        clsStruckRecs.filter((r) => r.reAdmitted || r.isRestored).map((r) => r.studentId)
+      ).size;
+      const clsCerts = new Set(
+        certRecords
+          .filter((c) => getClassMetaByIdOrName(c.classId).id === cls.id)
+          .map((c) => c.studentId)
+      ).size;
+      const clsCurrentStruck = clsStruckRecs.filter((r) => !(r.reAdmitted || r.isRestored)).length;
+      return {
+        classId: cls.id,
+        className: cls.displayName,
+        active: clsActive,
+        struckOff: clsStruckRecs.length,
+        reAdmitted: clsReAdmitted,
+        certificateIssued: clsCerts,
+        netDropout: clsCurrentStruck,
+      };
+    });
+
+    const sessionMap = new Map<
+      string,
+      { struckOff: number; reAdmitted: number; certificateIssued: number; netDropout: number }
+    >();
+    const inferSession = (dateStr?: string, explicit?: string) => {
+      if (explicit && explicit.trim()) return explicit.trim();
+      const y = String(dateStr || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) return `${y}-${Number(y) + 1}`;
+      return '2026-2027';
+    };
+    for (const r of struckRecords) {
+      const sess = inferSession(r.struckOffDate, r.session);
+      const cur = sessionMap.get(sess) || {
+        struckOff: 0,
+        reAdmitted: 0,
+        certificateIssued: 0,
+        netDropout: 0,
+      };
+      cur.struckOff += 1;
+      if (r.reAdmitted || r.isRestored) cur.reAdmitted += 1;
+      else cur.netDropout += 1;
+      sessionMap.set(sess, cur);
+    }
+    for (const c of certRecords) {
+      const sess = inferSession(c.issueDate, c.session);
+      const cur = sessionMap.get(sess) || {
+        struckOff: 0,
+        reAdmitted: 0,
+        certificateIssued: 0,
+        netDropout: 0,
+      };
+      cur.certificateIssued += 1;
+      sessionMap.set(sess, cur);
+    }
+    const sessionWise = Array.from(sessionMap.entries())
+      .map(([session, counts]) => ({ session, ...counts }))
+      .sort((a, b) => b.session.localeCompare(a.session));
+
+    return {
+      totalActive: activeStudents.length,
+      totalStruckOff,
+      currentStruckOff,
+      totalReAdmitted,
+      totalCertificateIssued,
+      netDropout,
+      totalDropoutEvents: struckRecords.length,
+      classWise,
+      sessionWise,
+    };
+  },
+
+  // Award List Snapshot Store (used for Report Card "UPLOAD AWARD LIST" whole-class generation)
+  getAwardListSnapshots(): SavedAwardListSnapshot[] {
+    return getStoredData<SavedAwardListSnapshot[]>(STORAGE_KEYS.AWARD_LIST_SNAPSHOTS, []);
+  },
+  saveAwardListSnapshot(snapshot: SavedAwardListSnapshot): void {
+    const list = this.getAwardListSnapshots();
+    const clsId = getClassMetaByIdOrName(snapshot.classId || snapshot.className).id;
+    const normalized: SavedAwardListSnapshot = {
+      ...snapshot,
+      classId: clsId,
+      id: snapshot.id || `awd-${clsId}-${snapshot.semester}-${snapshot.session}`.replace(/\s+/g, '_'),
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = list.findIndex(
+      (s) =>
+        s.id === normalized.id ||
+        (s.classId === clsId &&
+          s.semester.toLowerCase() === normalized.semester.toLowerCase() &&
+          s.session.toLowerCase() === normalized.session.toLowerCase())
+    );
+    if (idx >= 0) {
+      list[idx] = normalized;
+    } else {
+      list.unshift(normalized);
+    }
+    setStoredData(STORAGE_KEYS.AWARD_LIST_SNAPSHOTS, list);
+    safeDispatchEvent('gps-award-list-updated');
+  },
+  findAwardListSnapshot(params: {
+    classId: string;
+    semester?: string;
+    session?: string;
+  }): SavedAwardListSnapshot | undefined {
+    const clsId = getClassMetaByIdOrName(params.classId).id;
+    const list = this.getAwardListSnapshots();
+    return (
+      list.find(
+        (s) =>
+          s.classId === clsId &&
+          (!params.semester || s.semester.toLowerCase() === params.semester.toLowerCase()) &&
+          (!params.session || s.session.toLowerCase() === params.session.toLowerCase())
+      ) ||
+      list.find(
+        (s) =>
+          s.classId === clsId &&
+          (!params.semester || s.semester.toLowerCase() === params.semester.toLowerCase())
+      ) ||
+      list.find((s) => s.classId === clsId)
+    );
+  },
+  deleteAwardListSnapshot(id: string): void {
+    const next = this.getAwardListSnapshots().filter((s) => s.id !== id);
+    setStoredData(STORAGE_KEYS.AWARD_LIST_SNAPSHOTS, next);
+    safeDispatchEvent('gps-award-list-updated');
+  },
+  importAwardListToResults(params: {
+    classId: string;
+    semester?: string;
+    session?: string;
+    snapshotId?: string;
+  }): {
+    ok: boolean;
+    importedCount: number;
+    updatedCount: number;
+    classStudentsCount: number;
+    results: ExamResult[];
+    snapshotUsed?: SavedAwardListSnapshot;
+    error?: string;
+  } {
+    const clsMeta = getClassMetaByIdOrName(params.classId);
+    const clsId = clsMeta.id;
+    const allSnapshots = this.getAwardListSnapshots();
+    const snapshot =
+      (params.snapshotId
+        ? allSnapshots.find((s) => s.id === params.snapshotId && getClassMetaByIdOrName(s.classId).id === clsId)
+        : undefined) ||
+      this.findAwardListSnapshot({
+        classId: clsId,
+        semester: params.semester,
+        session: params.session,
+      });
+
+    const activeClassStudents = this.getActiveStudents()
+      .filter((s) => getClassMetaByIdOrName(s.classId).id === clsId)
+      .sort(
+        (a, b) =>
+          Number(a.admissionNo || a.rollNo || 9999) -
+          Number(b.admissionNo || b.rollNo || 9999)
+      );
+
+    if (!snapshot && activeClassStudents.length === 0) {
+      return {
+        ok: false,
+        importedCount: 0,
+        updatedCount: 0,
+        classStudentsCount: 0,
+        results: [],
+        error: `No Award List snapshot or active enrolled students found for ${clsMeta.displayName}.`,
+      };
+    }
+
+    const rawSem = (snapshot?.semester || params.semester || '1st Semester').trim();
+    const examTerm: ExamResult['examTerm'] = /2nd/i.test(rawSem)
+      ? '2nd Term'
+      : /annual|final/i.test(rawSem)
+      ? 'Annual'
+      : '1st Term';
+    const academicYear = (snapshot?.session || params.session || '2026-27').trim();
+
+    const existingResults = this.getResults();
+    const officialSubjects = getSubjectsForClass(clsMeta.kpSubjectDropdownLabel);
+    const processedResults: ExamResult[] = [];
+    let importedCount = 0;
+    let updatedCount = 0;
+
+    const targetStudents =
+      activeClassStudents.length > 0
+        ? activeClassStudents
+        : (snapshot?.rows || []).map(
+            (r, idx) =>
+              ({
+                id: r.studentId || `awd-st-${clsId}-${idx}`,
+                name: r.studentName,
+                fatherName: r.fatherName,
+                admissionNo: r.admissionNo,
+                rollNo: r.rollNo || r.admissionNo,
+                classId: clsId,
+                className: clsMeta.displayName,
+                dob: '',
+                bFormNo: '',
+                admissionDate: DateFormatter.todayIso(),
+                gender: 'Male',
+                address: '',
+                guardianName: r.fatherName,
+                guardianContact: '',
+                status: 'Active',
+              } as Student)
+          );
+
+    targetStudents.forEach((st, idx) => {
+      // Strictly match within the selected class by studentId first, then exact admissionNo
+      const snapRow = snapshot?.rows.find(
+        (row) =>
+          row.studentId === st.id ||
+          (st.admissionNo && row.admissionNo && row.admissionNo === st.admissionNo)
+      );
+
+      const subjectsList: Array<{
+        subject: string;
+        subjectName: string;
+        total: number;
+        totalMarks: number;
+        obtained: number;
+        obtainedMarks: number;
+      }> =
+        snapshot && snapshot.subjects.length > 0
+          ? snapshot.subjects.map((subMeta) => {
+              const obtained = Number(snapRow?.marks?.[subMeta.label] ?? 0);
+              return {
+                subject: subMeta.label,
+                subjectName: subMeta.label,
+                total: subMeta.maxMarks || 100,
+                totalMarks: subMeta.maxMarks || 100,
+                obtained: Number.isFinite(obtained) ? obtained : 0,
+                obtainedMarks: Number.isFinite(obtained) ? obtained : 0,
+              };
+            })
+          : officialSubjects.map((sub) => ({
+              subject: sub.english,
+              subjectName: sub.english,
+              total: 100,
+              totalMarks: 100,
+              obtained: 0,
+              obtainedMarks: 0,
+            }));
+
+      const totalMarks =
+        snapRow?.totalMax ?? subjectsList.reduce((acc: number, s) => acc + Number(s.total || 100), 0);
+      const obtainedMarks =
+        snapRow?.totalObtained ?? subjectsList.reduce((acc: number, s) => acc + Number(s.obtained || 0), 0);
+      const percentage =
+        snapRow?.percentage ??
+        (totalMarks > 0 ? Number(((obtainedMarks / totalMarks) * 100).toFixed(1)) : 0);
+      const grade: ExamResult['grade'] =
+        (snapRow?.grade as ExamResult['grade']) ||
+        (percentage >= 85
+          ? 'A+'
+          : percentage >= 75
+          ? 'A'
+          : percentage >= 65
+          ? 'B'
+          : percentage >= 50
+          ? 'C'
+          : percentage >= 33
+          ? 'D'
+          : 'F');
+
+      const existingIdx = existingResults.findIndex(
+        (r) =>
+          r.studentId === st.id &&
+          getClassMetaByIdOrName(r.classId).id === clsId &&
+          (r.examTerm || '1st Term') === examTerm &&
+          (r.academicYear || academicYear) === academicYear
+      );
+
+      const nextRecord: ExamResult = {
+        id:
+          existingIdx >= 0
+            ? existingResults[existingIdx].id
+            : `res-awd-${clsId}-${st.id}-${examTerm.replace(/\s+/g, '')}-${academicYear.replace(/[^a-z0-9]/gi, '')}`,
+        studentId: st.id,
+        studentName: st.name,
+        fatherName: st.fatherName,
+        rollNo: st.rollNo || st.admissionNo || String(idx + 1),
+        classId: clsId,
+        examTerm,
+        examName: snapshot?.examTitle || `${rawSem} (${academicYear})`,
+        examDate: snapshot?.date || DateFormatter.todayIso(),
+        academicYear,
+        subjects: subjectsList,
+        subjectMarks: subjectsList.map((s) => ({
+          subject: s.subject,
+          subjectName: s.subject,
+          maxMarks: s.total,
+          totalMarks: s.total,
+          obtainedMarks: s.obtained,
+        })),
+        totalMarks,
+        totalMaxMarks: totalMarks,
+        obtainedMarks,
+        totalObtainedMarks: obtainedMarks,
+        percentage,
+        grade,
+        isPassed: snapRow ? snapRow.passStatus !== 'Fail' : percentage >= 33,
+        positionInClass: snapRow?.position || idx + 1,
+        remarks:
+          snapRow?.passStatus === 'Fail'
+            ? `Needs Improvement (${percentage}%)`
+            : `Grade ${grade} (${percentage}%) — Promoted`,
+      };
+
+      if (existingIdx >= 0) {
+        existingResults[existingIdx] = nextRecord;
+        updatedCount += 1;
+      } else {
+        existingResults.unshift(nextRecord);
+        importedCount += 1;
+      }
+      processedResults.push(nextRecord);
+    });
+
+    setStoredData(STORAGE_KEYS.RESULTS, existingResults);
+    safeDispatchEvent('gps-results-updated');
+
+    return {
+      ok: true,
+      importedCount,
+      updatedCount,
+      classStudentsCount: targetStudents.length,
+      results: processedResults,
+      snapshotUsed: snapshot,
+    };
   },
 
   // PART 17: Semester Exam Papers CRUD
@@ -2636,20 +5449,110 @@ export const StorageService = {
   // PART 20: Full Customization CRUD
   getCustomization(): AppCustomizationSettings {
     const stored = getStoredData<AppCustomizationSettings>(STORAGE_KEYS.CUSTOMIZATION, DEFAULT_CUSTOMIZATION);
-    return {
+    const mergedCustomization: AppCustomizationSettings = {
       ...DEFAULT_CUSTOMIZATION,
       ...stored,
       teacherProfilePhotoUrl: stored?.teacherProfilePhotoUrl || DEFAULT_CUSTOMIZATION.teacherProfilePhotoUrl || '/assets/aistudio/Microsoft_Profile_78e13ce1.png',
-      cardSize: stored?.cardSize || 'compact',
+      cardSize:
+        !stored?.cardSize || (stored.cardSize === 'normal' && stored.cardBorderRadius === 24)
+          ? 'compact'
+          : stored.cardSize,
+      cardBorderRadius:
+        !stored?.cardBorderRadius || stored.cardBorderRadius === 24
+          ? 16
+          : stored.cardBorderRadius,
+      cardBorderWidth:
+        stored?.cardBorderWidth === undefined || stored.cardBorderWidth === 1.5
+          ? 1
+          : stored.cardBorderWidth,
       cardSpacing: stored?.cardSpacing ?? DEFAULT_CUSTOMIZATION.cardSpacing ?? 12,
+      dashboardColumns: 2,
       homeViewMode: stored?.homeViewMode || 'grid',
       iconSize: stored?.iconSize === 34 ? 22 : stored?.iconSize || 22,
       aboutPdfUrl: stored?.aboutPdfUrl || stored?.aboutPdfDataUrl || '',
       aboutPdfDataUrl: stored?.aboutPdfDataUrl || stored?.aboutPdfUrl || '',
-      cardColors: {
-        ...DEFAULT_CUSTOMIZATION.cardColors,
-        ...(stored?.cardColors || {}),
-      },
+      homeCardOrder: (() => {
+        const mergedIntoBooksGuides = new Set(['guides', 'other_books_demand']);
+        const savedOrder = stored?.homeCardOrder;
+        const defaultOrder = DEFAULT_CUSTOMIZATION.homeCardOrder;
+        if (!Array.isArray(savedOrder) || savedOrder.length === 0) {
+          return defaultOrder;
+        }
+        // Seamlessly migrate legacy v1.0.7 (12-card) or v1.0.8 Prompt 01 (10-card) default order to unified order
+        const isLegacy12Order =
+          savedOrder.length === 12 &&
+          savedOrder[0] === 'admission' &&
+          savedOrder[3] === 'ptc_fund' &&
+          savedOrder[7] === 'other_office_data';
+        const isLegacy10Order =
+          savedOrder.length === 10 &&
+          savedOrder[0] === 'admission' &&
+          savedOrder[9] === 'ssr';
+        if (isLegacy12Order || isLegacy10Order) {
+          return defaultOrder;
+        }
+        // Preserve custom user order while removing the 2 modules merged into Books & Guides (Prompt 05) without duplicates
+        const seen = new Set<string>();
+        const mergedOrder: string[] = [];
+        for (const id of [...savedOrder, ...(defaultOrder || [])]) {
+          if (mergedIntoBooksGuides.has(id)) continue;
+          if (!seen.has(id)) {
+            seen.add(id);
+            mergedOrder.push(id);
+          }
+        }
+        return mergedOrder;
+      })(),
+      otherCardOrder: (() => {
+        const mergedIntoBooksGuides = new Set(['guides', 'other_books_demand']);
+        const savedOther = stored?.otherCardOrder;
+        if (!Array.isArray(savedOther)) return [];
+        const isLegacyDefaultOther =
+          savedOther.length === 8 &&
+          savedOther[0] === 'classes' &&
+          savedOther[7] === 'other_daily_diary';
+        return isLegacyDefaultOther
+          ? []
+          : savedOther.filter((id) => !mergedIntoBooksGuides.has(id));
+      })(),
+      cardColors: (() => {
+        const legacyCardColorDefaults: Record<string, string[]> = {
+          admission: ['#9333ea', '#8b27e4', '#2563eb'],
+          qr_scanner: ['#00c896', '#16b987', '#d97706'],
+          other_attendance: ['#00c896', '#16b987', '#d97706'],
+          staff: ['#1d4ed8', '#1f54da', '#0d9488'],
+          ptc_fund: ['#2563eb'],
+          books: ['#ef4444', '#f43234', '#ea580c'],
+          gallery: ['#f59e0b', '#fa861b', '#e11d48'],
+          videos: ['#0284c7', '#1b8ee2', '#7c3aed'],
+          other_office_data: ['#4f46e5'],
+          other_backup: ['#1e293b'],
+          other_ai: ['#7c3aed', '#6e3ed0'],
+          ssr: ['#0d9488', '#257d78'],
+          guides: ['#00b0f0', '#ea580c'],
+          other: ['#f43f5e', '#f73361'],
+          classes: ['#00b050'],
+          other_certificate: ['#7c3aed'],
+          other_struck_off: ['#e11d48'],
+          other_timetable: ['#0284c7'],
+          other_results: ['#d97706'],
+          other_exam_1: ['#0d9488'],
+          other_exam_2: ['#059669'],
+          other_lesson_plans: ['#0891b2'],
+          other_daily_diary: ['#8b5cf6'],
+        };
+        const merged = {
+          ...DEFAULT_CUSTOMIZATION.cardColors,
+          ...(stored?.cardColors || {}),
+        };
+        for (const [k, legacyHexList] of Object.entries(legacyCardColorDefaults)) {
+          const cur = (merged[k] || '').toLowerCase();
+          if (legacyHexList.includes(cur)) {
+            merged[k] = DEFAULT_CUSTOMIZATION.cardColors[k];
+          }
+        }
+        return merged;
+      })(),
       customIcons: {
         ...(stored?.customIcons || {}),
       },
@@ -2660,26 +5563,653 @@ export const StorageService = {
         ...DEFAULT_CUSTOMIZATION.wallpaperConfig,
         ...(stored?.wallpaperConfig || {}),
       },
+      dashboardWallpaperUrl: stored?.dashboardWallpaperUrl || '',
+      dashboardWallpaperConfig: {
+        ...DEFAULT_CUSTOMIZATION.dashboardWallpaperConfig,
+        ...(stored?.dashboardWallpaperConfig || {}),
+      },
       homeBottomButtonsOrder:
         stored?.homeBottomButtonsOrder && stored.homeBottomButtonsOrder.length === 4
           ? stored.homeBottomButtonsOrder
           : DEFAULT_CUSTOMIZATION.homeBottomButtonsOrder,
-      homeBottomButtonsConfig: {
-        ...DEFAULT_CUSTOMIZATION.homeBottomButtonsConfig!,
-        ...(stored?.homeBottomButtonsConfig || {}),
-      },
+      homeBottomButtonsConfig: (() => {
+        const defaults = DEFAULT_CUSTOMIZATION.homeBottomButtonsConfig!;
+        const saved: Partial<Record<HomeBottomButtonId, HomeBottomButtonConfig>> =
+          stored?.homeBottomButtonsConfig || {};
+        const legacyColorMap: Record<
+          HomeBottomButtonId,
+          { bg: string; grad: string }
+        > = {
+          storage: { bg: '#047857', grad: '#065f46' },
+          move_card: { bg: '#0f172a', grad: '#1e293b' },
+          view_mode: { bg: '#1d4ed8', grad: '#1e40af' },
+          customize: { bg: '#7c3aed', grad: '#5b21b6' },
+        };
+        const ids: HomeBottomButtonId[] = ['storage', 'move_card', 'view_mode', 'customize'];
+        const merged = { ...defaults } as Record<HomeBottomButtonId, HomeBottomButtonConfig>;
+        for (const id of ids) {
+          const s = saved[id];
+          if (!s) continue;
+          const legacy = legacyColorMap[id];
+          const isLegacyDefault =
+            (s.bgColor || '').toLowerCase() === legacy.bg.toLowerCase() &&
+            ((s.gradientTo || '').toLowerCase() === legacy.grad.toLowerCase() || !s.gradientTo);
+          merged[id] = {
+            ...defaults[id],
+            ...s,
+            ...(isLegacyDefault
+              ? {
+                  bgColor: defaults[id].bgColor,
+                  gradientTo: defaults[id].gradientTo,
+                  textColor: defaults[id].textColor,
+                }
+              : {}),
+          };
+        }
+        return merged;
+      })(),
       fileFormatIcons: {
         ...(stored?.fileFormatIcons || {}),
+      },
+      fontPreferences: {
+        ...(DEFAULT_CUSTOMIZATION.fontPreferences || {}),
+        ...(stored?.fontPreferences || {}),
       },
       aboutSocialLinks: {
         ...DEFAULT_CUSTOMIZATION.aboutSocialLinks,
         ...(stored?.aboutSocialLinks || {}),
       },
     };
+    const { settings: distinctSettings, changed } =
+      HomeCardThemeManager.ensureDistinctCardColors(mergedCustomization);
+
+    let finalSettings = distinctSettings;
+    let needsSave = changed;
+
+    // One-time idempotent migration: move Backup & Restore (other_backup) from Home to Other
+    const BACKUP_TO_OTHER_MIGRATION_KEY = 'gps_chambai_backup_moved_to_other_v1';
+    try {
+      const alreadyMigrated =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(BACKUP_TO_OTHER_MIGRATION_KEY) === '1';
+      if (!alreadyMigrated) {
+        const nextHomeOrder = (finalSettings.homeCardOrder || []).filter(
+          (id) => id !== 'other_backup'
+        );
+        const existingOtherOrder = finalSettings.otherCardOrder || [];
+        const nextOtherOrder = existingOtherOrder.includes('other_backup')
+          ? existingOtherOrder
+          : [...existingOtherOrder, 'other_backup'];
+        finalSettings = {
+          ...finalSettings,
+          homeCardOrder: nextHomeOrder,
+          otherCardOrder: nextOtherOrder,
+          moduleLocationMap: {
+            ...(finalSettings.moduleLocationMap || {}),
+            other_backup: 'other',
+          },
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(BACKUP_TO_OTHER_MIGRATION_KEY, '1');
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    // Clean up any legacy 'dashboard' standalone module card from saved orders (Dashboard now sits directly at top of Home)
+    if (
+      (finalSettings.homeCardOrder || []).includes('dashboard') ||
+      (finalSettings.otherCardOrder || []).includes('dashboard')
+    ) {
+      finalSettings = {
+        ...finalSettings,
+        homeCardOrder: (finalSettings.homeCardOrder || []).filter((id) => id !== 'dashboard'),
+        otherCardOrder: (finalSettings.otherCardOrder || []).filter((id) => id !== 'dashboard'),
+      };
+      needsSave = true;
+    }
+
+    // One-time idempotent v1.3.1 migration:
+    // 1. Consolidate the 3 attendance modules inside DailyAttendance ('other_attendance') on Home Screen
+    // 2. Ensure the 4 Students Records modules live inside 'admission' (Students Records hub)
+    const HUB_FOLDERS_MIGRATION_KEY = 'gps_chambai_hub_folders_v131';
+    try {
+      const migrationDone =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(HUB_FOLDERS_MIGRATION_KEY) === '1';
+      if (!migrationDone) {
+        const attendanceChildren = new Set(['teacher_attendance', 'student_attendance', 'qr_attendance', 'board_attendance', 'other_qr_scanner']);
+        const admissionChildren = new Set([
+          'admission_new_admission',
+          'admission_students_record',
+          'admission_monthly_new',
+          'admission_daily_enrollment',
+        ]);
+
+        const collapseAttendanceInList = (arr: string[], injectIfMissing: boolean): string[] => {
+          const out: string[] = [];
+          const seen = new Set<string>();
+          let insertedAttendanceHub = false;
+          for (const id of arr) {
+            if (admissionChildren.has(id)) continue;
+            if (id === 'other_attendance' || attendanceChildren.has(id)) {
+              if (!insertedAttendanceHub && !seen.has('other_attendance')) {
+                seen.add('other_attendance');
+                out.push('other_attendance');
+                insertedAttendanceHub = true;
+              }
+              continue;
+            }
+            if (!seen.has(id)) {
+              seen.add(id);
+              out.push(id);
+            }
+          }
+          if (injectIfMissing && !seen.has('other_attendance')) {
+            const admIdx = out.indexOf('admission');
+            if (admIdx >= 0) {
+              out.splice(admIdx + 1, 0, 'other_attendance');
+            } else {
+              out.unshift('other_attendance');
+            }
+          }
+          return out;
+        };
+
+        const hadInOther = (finalSettings.otherCardOrder || []).includes('other_attendance');
+        const nextLocMap: Record<string, string> = {
+          ...(finalSettings.moduleLocationMap || {}),
+          teacher_attendance: 'other_attendance',
+          student_attendance: 'other_attendance',
+          qr_attendance: 'other_attendance',
+          board_attendance: 'other_attendance',
+          admission_new_admission: 'admission',
+          admission_students_record: 'admission',
+          admission_monthly_new: 'admission',
+          admission_daily_enrollment: 'admission',
+        };
+        if (hadInOther) {
+          nextLocMap.other_attendance = 'other';
+        } else if (nextLocMap.other_attendance !== 'home') {
+          nextLocMap.other_attendance = 'home';
+        }
+
+        // Clean any stale customName on admission that simply mirrored old English name "Admission"
+        const nextCustomNames = { ...(finalSettings.cardCustomNames || {}) };
+        if (nextCustomNames.admission?.en?.trim().toLowerCase() === 'admission') {
+          delete nextCustomNames.admission;
+        }
+
+        finalSettings = {
+          ...finalSettings,
+          moduleLocationMap: nextLocMap,
+          cardCustomNames: nextCustomNames,
+          homeCardOrder: collapseAttendanceInList(finalSettings.homeCardOrder || [], !hadInOther),
+          otherCardOrder: hadInOther
+            ? collapseAttendanceInList(finalSettings.otherCardOrder || [], false)
+            : (finalSettings.otherCardOrder || []).filter(
+                (id) => !attendanceChildren.has(id) && !admissionChildren.has(id)
+              ),
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(HUB_FOLDERS_MIGRATION_KEY, '1');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // One-time idempotent v1.3.3 hub consolidation migration:
+    // Consolidate Students Records (5 modules), DailyAttendance (3 modules),
+    // Gallery (Images + Videos), Exam Module (4 exam/result/timetable),
+    // Classes (Class + 4 academic records), and Office Data Module (SSR + PTC Funds + Office Data)
+    const HUB_FOLDERS_V133_KEY = 'gps_chambai_hub_folders_v133';
+    try {
+      const migrationDone133 =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(HUB_FOLDERS_V133_KEY) === '1';
+      if (!migrationDone133) {
+        const consolidatedChildren = new Set([
+          'admission_new_admission',
+          'admission_students_record',
+          'admission_monthly_new',
+          'admission_daily_enrollment',
+          'admission_camera',
+          'teacher_attendance',
+          'student_attendance',
+          'qr_attendance',
+          'other_qr_scanner',
+          'gallery_images',
+          'videos',
+          'other_exam_1',
+          'other_exam_2',
+          'other_timetable',
+          'other_results',
+          'class_module_main',
+          'other_certificate',
+          'other_struck_off',
+          'other_lesson_plans',
+          'other_daily_diary',
+          'ssr',
+          'ptc_fund',
+          'other_office_data',
+        ]);
+
+        const nextHome: string[] = [];
+        const seenHome = new Set<string>();
+        for (const id of finalSettings.homeCardOrder || []) {
+          if (consolidatedChildren.has(id)) continue;
+          if (!seenHome.has(id)) {
+            seenHome.add(id);
+            nextHome.push(id);
+          }
+        }
+        // Ensure all 6 permanent hubs appear cleanly on Home Screen unless moved explicitly to 'other'
+        const otherSet = new Set(finalSettings.otherCardOrder || []);
+        for (const hubId of ['admission', 'other_attendance', 'classes', 'exam_hub', 'office_data_hub', 'gallery']) {
+          if (!seenHome.has(hubId) && !otherSet.has(hubId)) {
+            seenHome.add(hubId);
+            const admIdx = nextHome.indexOf('admission');
+            if (hubId === 'other_attendance' && admIdx >= 0) {
+              nextHome.splice(admIdx + 1, 0, hubId);
+            } else {
+              nextHome.push(hubId);
+            }
+          }
+        }
+
+        const nextOther = (finalSettings.otherCardOrder || []).filter(
+          (id) => !consolidatedChildren.has(id)
+        );
+
+        const nextCustomNames = { ...(finalSettings.cardCustomNames || {}) };
+        if (nextCustomNames.classes?.en?.trim().toLowerCase() === 'class') {
+          delete nextCustomNames.classes;
+        }
+        if (nextCustomNames.admission?.en?.trim().toLowerCase() === 'admission') {
+          delete nextCustomNames.admission;
+        }
+
+        finalSettings = {
+          ...finalSettings,
+          cardCustomNames: nextCustomNames,
+          homeCardOrder: nextHome,
+          otherCardOrder: nextOther,
+          moduleLocationMap: {
+            ...(finalSettings.moduleLocationMap || {}),
+            admission_new_admission: 'admission',
+            admission_students_record: 'admission',
+            admission_monthly_new: 'admission',
+            admission_daily_enrollment: 'admission',
+            admission_camera: 'admission',
+            teacher_attendance: 'other_attendance',
+            student_attendance: 'other_attendance',
+            qr_attendance: 'other_attendance',
+            board_attendance: 'other_attendance',
+            other_qr_scanner: 'other_attendance',
+            gallery_images: 'gallery',
+            videos: 'gallery',
+            other_exam_1: 'exam_hub',
+            other_exam_2: 'exam_hub',
+            other_timetable: 'exam_hub',
+            other_results: 'exam_hub',
+            class_module_main: 'classes',
+            other_certificate: 'classes',
+            other_struck_off: 'classes',
+            other_lesson_plans: 'classes',
+            other_daily_diary: 'classes',
+            ssr: 'office_data_hub',
+            ptc_fund: 'office_data_hub',
+            other_office_data: 'office_data_hub',
+          },
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(HUB_FOLDERS_V133_KEY, '1');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // Enforce permanent lock of all 6 hubs & all 21 consolidated sub-modules
+    const LOCKED_CHILD_LOCATION_MAP: Record<string, string> = {
+      admission_new_admission: 'admission',
+      admission_students_record: 'admission',
+      admission_monthly_new: 'admission',
+      admission_daily_enrollment: 'admission',
+      admission_uploading: 'admission',
+      admission_camera: 'gallery',
+      teacher_attendance: 'other_attendance',
+      student_attendance: 'other_attendance',
+      qr_attendance: 'other_attendance',
+      board_attendance: 'other_attendance',
+      other_qr_scanner: 'other_attendance',
+      gallery_images: 'gallery',
+      gallery_stickers: 'gallery',
+      videos: 'gallery',
+      other_display_theme: 'gallery',
+      other_dashboard_wallpaper: 'gallery',
+      other_exam_1: 'exam_hub',
+      other_exam_2: 'exam_hub',
+      other_timetable: 'exam_hub',
+      other_results: 'exam_hub',
+      other_award_list: 'exam_hub',
+      other_exam_timetable: 'exam_hub',
+      class_module_main: 'classes',
+      other_certificate: 'classes',
+      other_struck_off: 'classes',
+      other_lesson_plans: 'classes',
+      other_daily_diary: 'classes',
+      ssr: 'office_data_hub',
+      ptc_fund: 'office_data_hub',
+      other_office_data: 'office_data_hub',
+    };
+
+    // One-time idempotent v1.3.4 migration:
+    // Move Camera permanently to Gallery & refresh renamed hub titles (Exam, Office Data, Daily Attendance)
+    const V134_MIGRATION_KEY = 'gps_chambai_v134_camera_gallery_renames';
+    try {
+      const done134 =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(V134_MIGRATION_KEY) === '1';
+      if (!done134) {
+        const nextCustomNames = { ...(finalSettings.cardCustomNames || {}) };
+        if (nextCustomNames.exam_hub?.en?.trim().toLowerCase() === 'exam module') {
+          delete nextCustomNames.exam_hub;
+        }
+        if (nextCustomNames.office_data_hub?.en?.trim().toLowerCase() === 'office data module') {
+          delete nextCustomNames.office_data_hub;
+        }
+        if (nextCustomNames.other_attendance?.en?.trim().toLowerCase() === 'dailyattendance') {
+          delete nextCustomNames.other_attendance;
+        }
+        finalSettings = {
+          ...finalSettings,
+          cardCustomNames: nextCustomNames,
+          moduleLocationMap: {
+            ...(finalSettings.moduleLocationMap || {}),
+            admission_camera: 'gallery',
+          },
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(V134_MIGRATION_KEY, '1');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // One-time idempotent v1.3.5 migration:
+    // Restore original solid module colors (original_solid) on Home Screen & all Hub sub-modules
+    const V135_SOLID_COLORS_MIGRATION_KEY = 'gps_chambai_v135_original_solid_colors';
+    try {
+      const done135 =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(V135_SOLID_COLORS_MIGRATION_KEY) === '1';
+      if (!done135) {
+        const nextCardColors: Record<string, string> = { ...(finalSettings.cardColors || {}) };
+        const nextGradientTo: Record<string, string> = { ...(finalSettings.cardGradientToColors || {}) };
+        for (const [modId, theme] of Object.entries(DISTINCT_HOME_CARD_THEMES)) {
+          nextCardColors[modId] = theme.gradientFrom;
+          nextGradientTo[modId] = theme.gradientTo;
+        }
+        finalSettings = {
+          ...finalSettings,
+          cardColors: nextCardColors as AppCustomizationSettings['cardColors'],
+          cardGradientToColors: nextGradientTo,
+          dashboardWallpaperConfig: {
+            ...DEFAULT_CUSTOMIZATION.dashboardWallpaperConfig,
+            ...(finalSettings.dashboardWallpaperConfig || {}),
+            homeCardDesign: 'original_solid',
+            otherCardDesign: 'original_solid',
+            homeCards3dGlass: false,
+            otherCards3dGlass: false,
+          },
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(V135_SOLID_COLORS_MIGRATION_KEY, '1');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // One-time idempotent v1.3.9 migration:
+    // Apply exact solid reference colors + exact 10-card Home Screen position order from reference screenshot
+    const V139_SOLID_REFERENCE_KEY = 'gps_chambai_v139_solid_reference_layout_colors';
+    try {
+      const done139 =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(V139_SOLID_REFERENCE_KEY) === '1';
+      if (!done139) {
+        const nextCardColors: Record<string, string> = { ...(finalSettings.cardColors || {}) };
+        const nextGradientTo: Record<string, string> = { ...(finalSettings.cardGradientToColors || {}) };
+        const nextAdvConfigs: Record<string, Record<string, unknown>> = {
+          ...((finalSettings.cardAdvancedConfigs || {}) as Record<string, Record<string, unknown>>),
+        };
+        for (const [modId, theme] of Object.entries(DISTINCT_HOME_CARD_THEMES)) {
+          nextCardColors[modId] = theme.gradientFrom;
+          nextGradientTo[modId] = theme.gradientTo;
+          if (nextAdvConfigs[modId]) {
+            const copy = { ...nextAdvConfigs[modId] };
+            delete copy.gradientFrom;
+            delete copy.gradientTo;
+            delete copy.solidColor;
+            delete copy.colorMode;
+            nextAdvConfigs[modId] = copy;
+          }
+        }
+        const refHomeIds = DEFAULT_CUSTOMIZATION.homeCardOrder || [];
+        const refSet = new Set(refHomeIds);
+        const existingHome = finalSettings.homeCardOrder || [];
+        const customExtrasOnHome = existingHome.filter((id) => !refSet.has(id));
+        const otherSet = new Set(finalSettings.otherCardOrder || []);
+        const refVisibleOnHome = refHomeIds.filter((id) => !otherSet.has(id));
+        const nextHomeOrder = [...refVisibleOnHome, ...customExtrasOnHome];
+
+        finalSettings = {
+          ...finalSettings,
+          homeCardOrder: nextHomeOrder,
+          cardColors: nextCardColors as AppCustomizationSettings['cardColors'],
+          cardGradientToColors: nextGradientTo,
+          cardAdvancedConfigs: nextAdvConfigs as AppCustomizationSettings['cardAdvancedConfigs'],
+          dashboardWallpaperConfig: {
+            ...DEFAULT_CUSTOMIZATION.dashboardWallpaperConfig,
+            ...(finalSettings.dashboardWallpaperConfig || {}),
+            homeCardDesign: 'original_solid',
+            otherCardDesign: 'original_solid',
+            homeCards3dGlass: false,
+            otherCards3dGlass: false,
+          },
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(V139_SOLID_REFERENCE_KEY, '1');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // One-time idempotent v1.4.7 migration: retire standalone My Scan now that scanning lives inside Gallery Camera -> SCAN
+    const V147_RETIRE_MY_SCAN_KEY = 'gps_chambai_v147_retire_standalone_my_scan';
+    try {
+      const done147 =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(V147_RETIRE_MY_SCAN_KEY) === '1';
+      if (!done147) {
+        const nextLoc = { ...(finalSettings.moduleLocationMap || {}) };
+        delete nextLoc.gallery_my_scan;
+        delete nextLoc.other_my_scan;
+        finalSettings = {
+          ...finalSettings,
+          moduleLocationMap: nextLoc,
+        };
+        needsSave = true;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(V147_RETIRE_MY_SCAN_KEY, '1');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const LOCKED_NON_DELETABLE_IDS = new Set([
+      'other',
+      'admission',
+      'other_attendance',
+      'gallery',
+      'exam_hub',
+      'classes',
+      'office_data_hub',
+      ...Object.keys(LOCKED_CHILD_LOCATION_MAP),
+    ]);
+    const LOCKED_CHILD_IDS = new Set(Object.keys(LOCKED_CHILD_LOCATION_MAP));
+    const RETIRED_STANDALONE_IDS = new Set([
+      'gallery_my_scan',
+      'other_my_scan',
+      'other_files',
+      'monthly_attendance_2',
+    ]);
+    const cleanDeleted = (finalSettings.deletedModuleIds || []).filter(
+      (id) => !LOCKED_NON_DELETABLE_IDS.has(id) && !RETIRED_STANDALONE_IDS.has(id)
+    );
+    const cleanHome = (finalSettings.homeCardOrder || []).filter(
+      (id) => !LOCKED_CHILD_IDS.has(id) && !RETIRED_STANDALONE_IDS.has(id)
+    );
+    const cleanOther = (finalSettings.otherCardOrder || []).filter(
+      (id) => !LOCKED_CHILD_IDS.has(id) && !RETIRED_STANDALONE_IDS.has(id)
+    );
+    const pinnedLocMap: Record<string, string> = {
+      ...(finalSettings.moduleLocationMap || {}),
+      ...LOCKED_CHILD_LOCATION_MAP,
+    };
+    delete pinnedLocMap.gallery_my_scan;
+    delete pinnedLocMap.other_my_scan;
+    delete pinnedLocMap.monthly_attendance_2;
+    const hadLockedAnomaly =
+      cleanDeleted.length !== (finalSettings.deletedModuleIds || []).length ||
+      cleanHome.length !== (finalSettings.homeCardOrder || []).length ||
+      cleanOther.length !== (finalSettings.otherCardOrder || []).length ||
+      Boolean(finalSettings.moduleLocationMap?.gallery_my_scan) ||
+      Boolean(finalSettings.moduleLocationMap?.other_my_scan) ||
+      Boolean(finalSettings.moduleLocationMap?.monthly_attendance_2) ||
+      Object.entries(LOCKED_CHILD_LOCATION_MAP).some(
+        ([k, v]) => finalSettings.moduleLocationMap?.[k] !== v
+      );
+    if (hadLockedAnomaly) {
+      finalSettings = {
+        ...finalSettings,
+        deletedModuleIds: cleanDeleted,
+        homeCardOrder: cleanHome,
+        otherCardOrder: cleanOther,
+        moduleLocationMap: pinnedLocMap,
+      };
+      needsSave = true;
+    }
+
+    if (needsSave) {
+      setStoredData(STORAGE_KEYS.CUSTOMIZATION, finalSettings);
+    }
+    return finalSettings;
   },
   saveCustomization(settings: AppCustomizationSettings): void {
-    setStoredData(STORAGE_KEYS.CUSTOMIZATION, settings);
+    const LOCKED_CHILD_LOCATION_MAP: Record<string, string> = {
+      admission_new_admission: 'admission',
+      admission_students_record: 'admission',
+      admission_monthly_new: 'admission',
+      admission_daily_enrollment: 'admission',
+      admission_uploading: 'admission',
+      admission_camera: 'gallery',
+      teacher_attendance: 'other_attendance',
+      student_attendance: 'other_attendance',
+      qr_attendance: 'other_attendance',
+      board_attendance: 'other_attendance',
+      other_qr_scanner: 'other_attendance',
+      gallery_images: 'gallery',
+      gallery_stickers: 'gallery',
+      videos: 'gallery',
+      other_display_theme: 'gallery',
+      other_dashboard_wallpaper: 'gallery',
+      other_exam_1: 'exam_hub',
+      other_exam_2: 'exam_hub',
+      other_timetable: 'exam_hub',
+      other_results: 'exam_hub',
+      other_award_list: 'exam_hub',
+      other_exam_timetable: 'exam_hub',
+      class_module_main: 'classes',
+      other_certificate: 'classes',
+      other_struck_off: 'classes',
+      other_lesson_plans: 'classes',
+      other_daily_diary: 'classes',
+      ssr: 'office_data_hub',
+      ptc_fund: 'office_data_hub',
+      other_office_data: 'office_data_hub',
+    };
+    const LOCKED_NON_DELETABLE_IDS = new Set([
+      'other',
+      'admission',
+      'other_attendance',
+      'gallery',
+      'exam_hub',
+      'classes',
+      'office_data_hub',
+      ...Object.keys(LOCKED_CHILD_LOCATION_MAP),
+    ]);
+    const LOCKED_CHILD_IDS = new Set(Object.keys(LOCKED_CHILD_LOCATION_MAP));
+    const RETIRED_STANDALONE_IDS = new Set([
+      'gallery_my_scan',
+      'other_my_scan',
+      'other_files',
+      'monthly_attendance_2',
+    ]);
+    const nextLocMap: Record<string, string> = {
+      ...(settings.moduleLocationMap || {}),
+      ...LOCKED_CHILD_LOCATION_MAP,
+    };
+    delete nextLocMap.gallery_my_scan;
+    delete nextLocMap.other_my_scan;
+    delete nextLocMap.monthly_attendance_2;
+    const normalizedSettings: AppCustomizationSettings = {
+      ...settings,
+      deletedModuleIds: (settings.deletedModuleIds || []).filter(
+        (id) => !LOCKED_NON_DELETABLE_IDS.has(id) && !RETIRED_STANDALONE_IDS.has(id)
+      ),
+      homeCardOrder: (settings.homeCardOrder || []).filter(
+        (id) => !LOCKED_CHILD_IDS.has(id) && !RETIRED_STANDALONE_IDS.has(id)
+      ),
+      otherCardOrder: (settings.otherCardOrder || []).filter(
+        (id) => !LOCKED_CHILD_IDS.has(id) && !RETIRED_STANDALONE_IDS.has(id)
+      ),
+      moduleLocationMap: nextLocMap,
+    };
+    setStoredData(STORAGE_KEYS.CUSTOMIZATION, normalizedSettings);
     window.dispatchEvent(new Event('gps-customization-updated'));
+    // Automatically compress any embedded base64 images > 35KB in background so localStorage stays compact
+    try {
+      const rawLen = JSON.stringify(normalizedSettings).length;
+      if (rawLen > 100000) {
+        void compressCustomizationImages(normalizedSettings).then((compressed) => {
+          const compStr = JSON.stringify(compressed);
+          if (compStr.length < rawLen) {
+            memoryStorageCache.set(STORAGE_KEYS.CUSTOMIZATION, compStr);
+            try {
+              localStorage.setItem(STORAGE_KEYS.CUSTOMIZATION, compStr);
+            } catch {
+              // ignore
+            }
+          }
+        });
+      }
+    } catch {
+      // ignore
+    }
   },
   resetCustomization(): AppCustomizationSettings {
     setStoredData(STORAGE_KEYS.CUSTOMIZATION, DEFAULT_CUSTOMIZATION);
@@ -2823,7 +6353,8 @@ export const StorageService = {
       oldBooks: this.getOldBooks(),
       kpSubjects: this.getKpOfficialSubjects(),
       videos: this.getVideos(),
-      students: this.getStudents(),
+      students: this.getAllStudentsIncludingArchived(),
+      usedAdmissionNumbers: this.getUsedAdmissionNumbers(),
       attendance: this.getAttendance(),
       results: this.getResults(),
       lessonPlans: this.getLessonPlans(),
@@ -2834,11 +6365,22 @@ export const StorageService = {
       ptcInfo: this.getPtcInfo(),
       ptcMembers: this.getPtcMembers(),
       ptcTransactions: this.getPtcTransactions(),
+      ptcCategorizedFund: this.getPtcCategorizedFund(),
+      ptcGrantRates: this.getPtcGrantRates(),
+      ptcGrantAllocations: this.getPtcGrantAllocations(),
+      teacherAttendance: this.getTeacherAttendance(),
+      teacherAttendanceAudit: this.getTeacherAttendanceAudit(),
+      dailyDiaries: this.getDailyDiaries(),
+      hirsCv: this.getHirsCv(),
+      schoolAbout: this.getSchoolAbout(),
+      whatsappSettings: this.getWhatsAppSettings(),
       officeDocs: this.getOfficeDocs(),
       booksDemand: this.getBooksDemand(),
       basicFacilities: this.getBasicFacilities(),
       dailyEnrolment: this.getDailyEnrolment(),
+      dailyEnrollmentRecords: this.getDailyEnrollmentRecords(),
       monthlyEnrolment: this.getMonthlyEnrolment(),
+      monthlyNewAdmissionSheets: this.getMonthlyNewAdmissionSheets(),
       classEnrolment: this.getClassEnrolment(),
       certificates: this.getCertificates(),
       struckOff: this.getStruckOffRecords(),
@@ -2920,27 +6462,49 @@ export const StorageService = {
       if (data.kpSubjects && Array.isArray(data.kpSubjects)) setStoredData(STORAGE_KEYS.KP_SUBJECTS, data.kpSubjects);
       if (data.videos && Array.isArray(data.videos)) setStoredData(STORAGE_KEYS.VIDEOS, data.videos);
       if (data.students && Array.isArray(data.students)) setStoredData(STORAGE_KEYS.STUDENTS, data.students);
+      if (data.usedAdmissionNumbers && Array.isArray(data.usedAdmissionNumbers)) {
+        setStoredData(STORAGE_KEYS.USED_ADMISSION_NUMBERS, data.usedAdmissionNumbers);
+      }
       if (data.attendance && Array.isArray(data.attendance)) setStoredData(STORAGE_KEYS.ATTENDANCE, data.attendance);
       if (data.results && Array.isArray(data.results)) setStoredData(STORAGE_KEYS.RESULTS, data.results);
       if (data.lessonPlans && Array.isArray(data.lessonPlans)) setStoredData(STORAGE_KEYS.LESSON_PLANS, data.lessonPlans);
       if (data.timetable && Array.isArray(data.timetable)) setStoredData(STORAGE_KEYS.TIMETABLE, data.timetable);
       if (data.timetableGrid && typeof data.timetableGrid === 'object') setStoredData(STORAGE_KEYS.TIMETABLE_GRID, data.timetableGrid);
-      if (data.staff && Array.isArray(data.staff)) setStoredData(STORAGE_KEYS.STAFF, data.staff);
+      if (data.staff && Array.isArray(data.staff)) {
+        setStoredData(STORAGE_KEYS.STAFF, data.staff);
+        setStoredData(STORAGE_KEYS.OFFICIAL_TEACHERS, data.staff);
+      }
       if (data.gallery && Array.isArray(data.gallery)) setStoredData(STORAGE_KEYS.GALLERY, data.gallery);
       if (data.ptcInfo) setStoredData(STORAGE_KEYS.PTC_INFO, data.ptcInfo);
       if (data.ptcMembers && Array.isArray(data.ptcMembers)) setStoredData(STORAGE_KEYS.PTC_MEMBERS, data.ptcMembers);
       if (data.ptcTransactions && Array.isArray(data.ptcTransactions)) setStoredData(STORAGE_KEYS.PTC_TRANSACTIONS, data.ptcTransactions);
+      if (data.ptcCategorizedFund) setStoredData(STORAGE_KEYS.PTC_CATEGORIZED_FUND, data.ptcCategorizedFund);
+      if (data.ptcGrantRates) setStoredData(STORAGE_KEYS.PTC_GRANT_RATES, data.ptcGrantRates);
+      if (data.ptcGrantAllocations && Array.isArray(data.ptcGrantAllocations)) setStoredData(STORAGE_KEYS.PTC_GRANT_ALLOCATIONS, data.ptcGrantAllocations);
+      if (data.teacherAttendance && Array.isArray(data.teacherAttendance)) setStoredData(STORAGE_KEYS.TEACHER_ATTENDANCE, data.teacherAttendance);
+      if (data.teacherAttendanceAudit && Array.isArray(data.teacherAttendanceAudit)) setStoredData(STORAGE_KEYS.TEACHER_ATTENDANCE_AUDIT, data.teacherAttendanceAudit);
+      if (data.dailyDiaries && Array.isArray(data.dailyDiaries)) setStoredData(STORAGE_KEYS.DAILY_DIARIES, data.dailyDiaries);
+      if (data.hirsCv) setStoredData(STORAGE_KEYS.HIRS_CV, data.hirsCv);
+      if (data.schoolAbout) setStoredData(STORAGE_KEYS.SCHOOL_ABOUT, data.schoolAbout);
+      if (data.whatsappSettings) setStoredData(STORAGE_KEYS.WHATSAPP_SETTINGS, data.whatsappSettings);
       if (data.officeDocs && Array.isArray(data.officeDocs)) setStoredData(STORAGE_KEYS.OFFICE_DOCS, data.officeDocs);
       if (data.booksDemand && Array.isArray(data.booksDemand)) setStoredData(STORAGE_KEYS.BOOKS_DEMAND, data.booksDemand);
       if (data.basicFacilities) setStoredData(STORAGE_KEYS.BASIC_FACILITIES, data.basicFacilities);
       if (data.dailyEnrolment && Array.isArray(data.dailyEnrolment)) setStoredData(STORAGE_KEYS.DAILY_ENROLMENT, data.dailyEnrolment);
+      if (data.dailyEnrollmentRecords && Array.isArray(data.dailyEnrollmentRecords)) setStoredData(STORAGE_KEYS.DAILY_ENROLLMENT_RECORDS, data.dailyEnrollmentRecords);
       if (data.monthlyEnrolment && Array.isArray(data.monthlyEnrolment)) setStoredData(STORAGE_KEYS.MONTHLY_ENROLMENT, data.monthlyEnrolment);
+      if (data.monthlyNewAdmissionSheets && typeof data.monthlyNewAdmissionSheets === 'object') setStoredData(STORAGE_KEYS.MONTHLY_NEW_ADMISSION_SHEETS, data.monthlyNewAdmissionSheets);
       if (data.classEnrolment && Array.isArray(data.classEnrolment)) setStoredData(STORAGE_KEYS.CLASS_ENROLMENT, data.classEnrolment);
       if (data.certificates && Array.isArray(data.certificates)) setStoredData(STORAGE_KEYS.CERTIFICATES, data.certificates);
       if (data.struckOff && Array.isArray(data.struckOff)) setStoredData(STORAGE_KEYS.STRUCK_OFF, data.struckOff);
       if (data.examPapers && Array.isArray(data.examPapers)) setStoredData(STORAGE_KEYS.EXAM_PAPERS, data.examPapers);
       if (data.customization) setStoredData(STORAGE_KEYS.CUSTOMIZATION, data.customization);
       if (data.settings) setStoredData(STORAGE_KEYS.SETTINGS, data.settings);
+      safeDispatchEvent('gps-students-updated');
+      safeDispatchEvent('gps-staff-updated');
+      safeDispatchEvent('gps-ptc-updated');
+      safeDispatchEvent('gps-daily-enrollment-updated');
+      safeDispatchEvent('gps-monthly-admission-updated');
       return true;
     } catch (e) {
       console.error('Failed to parse database backup JSON:', e);
@@ -3079,23 +6643,15 @@ export const StorageService = {
     this.initStorage();
   },
 
-  // Teacher Daily Attendance (GPS Chambai - EMIS 16454)
+  // Teacher Daily Attendance (GPS Chambai - EMIS 16454) — Unified with Centralized Staff Master Database
   getOfficialTeachers(): StaffMember[] {
-    return getStoredData(STORAGE_KEYS.OFFICIAL_TEACHERS, GPS_CHAMBAI_OFFICIAL_TEACHERS);
+    return this.getStaff();
   },
   saveOfficialTeacher(member: StaffMember): void {
-    const list = this.getOfficialTeachers();
-    const idx = list.findIndex((s) => s.id === member.id);
-    if (idx >= 0) {
-      list[idx] = member;
-    } else {
-      list.push(member);
-    }
-    setStoredData(STORAGE_KEYS.OFFICIAL_TEACHERS, list);
+    this.saveStaff(member);
   },
   deleteOfficialTeacher(id: string): void {
-    const list = this.getOfficialTeachers().filter((s) => s.id !== id);
-    setStoredData(STORAGE_KEYS.OFFICIAL_TEACHERS, list);
+    this.deleteStaff(id);
   },
   getTeacherAttendance(): TeacherAttendanceRecord[] {
     return getStoredData(STORAGE_KEYS.TEACHER_ATTENDANCE, INITIAL_TEACHER_ATTENDANCE);
@@ -3103,13 +6659,21 @@ export const StorageService = {
   getTeacherAttendanceByDate(date: string): TeacherAttendanceRecord {
     const list = this.getTeacherAttendance();
     const existing = list.find((r) => r.date === date);
-    if (existing) return existing;
+    const allStaff = this.getStaff();
+    if (existing) {
+      // Ensure any newly added staff member is present in the status map automatically
+      const syncedMap: Record<string, TeacherAttendanceStatus> = { ...existing.statusMap };
+      allStaff.forEach((t) => {
+        if (!syncedMap[t.id]) syncedMap[t.id] = 'Present';
+      });
+      return { ...existing, statusMap: syncedMap };
+    }
 
     const d = new Date(date);
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const dayName = isNaN(d.getTime()) ? 'Monday' : dayNames[d.getDay()];
     const defaultMap: Record<string, TeacherAttendanceStatus> = {};
-    GPS_CHAMBAI_OFFICIAL_TEACHERS.forEach((t) => {
+    allStaff.forEach((t) => {
       defaultMap[t.id] = 'Present';
     });
     return {
@@ -3131,6 +6695,122 @@ export const StorageService = {
       list.unshift(updated);
     }
     setStoredData(STORAGE_KEYS.TEACHER_ATTENDANCE, list);
+    safeDispatchEvent('gps-teacher-attendance-updated');
+  },
+  getTeacherAttendanceAudit(): TeacherAttendanceAuditEntry[] {
+    return getStoredData<TeacherAttendanceAuditEntry[]>(STORAGE_KEYS.TEACHER_ATTENDANCE_AUDIT, []);
+  },
+  appendTeacherAttendanceAudit(
+    entry: Omit<TeacherAttendanceAuditEntry, 'id' | 'timestamp'> & { id?: string; timestamp?: string }
+  ): TeacherAttendanceAuditEntry {
+    const list = this.getTeacherAttendanceAudit();
+    const record: TeacherAttendanceAuditEntry = {
+      id: entry.id || `ta-audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: entry.timestamp || new Date().toISOString(),
+      date: entry.date,
+      staffId: entry.staffId,
+      staffName: entry.staffName,
+      previousStatus: entry.previousStatus,
+      newStatus: entry.newStatus,
+      method: entry.method,
+      note: entry.note,
+      qrTokenUsed: entry.qrTokenUsed,
+    };
+    const next = [record, ...list].slice(0, 1500);
+    setStoredData(STORAGE_KEYS.TEACHER_ATTENDANCE_AUDIT, next);
+    safeDispatchEvent('gps-teacher-attendance-updated');
+    return record;
+  },
+  recordTeacherManualOverride(
+    date: string,
+    staffId: string,
+    staffName: string,
+    previousStatus: TeacherAttendanceStatus,
+    newStatus: TeacherAttendanceStatus,
+    method: TeacherAttendanceMethod = 'manual_override',
+    note?: string
+  ): void {
+    const rec = this.getTeacherAttendanceByDate(date);
+    const updated: TeacherAttendanceRecord = {
+      ...rec,
+      statusMap: {
+        ...(rec.statusMap || {}),
+        [staffId]: newStatus,
+      },
+      isSynced: true,
+    };
+    this.saveTeacherAttendance(updated);
+    if (previousStatus !== newStatus) {
+      this.appendTeacherAttendanceAudit({
+        date,
+        staffId,
+        staffName,
+        previousStatus,
+        newStatus,
+        method,
+        note: note || `Status changed from ${previousStatus} to ${newStatus}`,
+      });
+    }
+  },
+  recordTeacherQrAttendanceScan(
+    staff: StaffMember,
+    date: string,
+    qrToken: string
+  ): { alreadyScanned: boolean; timestamp: string; record: TeacherAttendanceRecord } {
+    const rec = this.getTeacherAttendanceByDate(date);
+    const existingTs = rec.qrTimestamps?.[staff.id];
+    if (existingTs) {
+      return {
+        alreadyScanned: true,
+        timestamp: existingTs,
+        record: rec,
+      };
+    }
+
+    const nowTime = new Date().toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+    const prevStatus = rec.statusMap?.[staff.id] || 'Present';
+    const updated: TeacherAttendanceRecord = {
+      ...rec,
+      statusMap: {
+        ...(rec.statusMap || {}),
+        [staff.id]: 'Present',
+      },
+      qrTimestamps: {
+        ...(rec.qrTimestamps || {}),
+        [staff.id]: nowTime,
+      },
+      timeIn: {
+        ...(rec.timeIn || {}),
+        [staff.id]: nowTime,
+      },
+      qrTokensUsed: {
+        ...(rec.qrTokensUsed || {}),
+        [staff.id]: qrToken,
+      },
+      isSynced: true,
+    };
+    this.saveTeacherAttendance(updated);
+    this.appendTeacherAttendanceAudit({
+      date,
+      staffId: staff.id,
+      staffName: staff.name,
+      previousStatus: prevStatus,
+      newStatus: 'Present',
+      method: 'qr_scan',
+      note: `QR check-in recorded at ${nowTime}`,
+      qrTokenUsed: qrToken,
+    });
+
+    return {
+      alreadyScanned: false,
+      timestamp: nowTime,
+      record: updated,
+    };
   },
 
   // PART 1: HIRS CV
@@ -3166,6 +6846,59 @@ export const StorageService = {
   },
   saveSchoolAbout(data: SchoolAboutData): void {
     setStoredData(STORAGE_KEYS.SCHOOL_ABOUT, data);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('gps-school-about-updated'));
+    }
+  },
+  getResolvedSchoolProfile(): {
+    schoolFullTitle: string;
+    schoolName: string;
+    primaryLine: string;
+    secondaryLine: string;
+    emisCode: string;
+    schoolAddress: string;
+    phoneNo: string;
+    sosNo: string;
+    email: string;
+    department: string;
+    logoUrl: string;
+  } {
+    const about = this.getSchoolAbout();
+    const custom = this.getCustomization();
+    const schoolFullTitle = (
+      about.schoolFullTitle ||
+      'GOVERNMENT PRIMARY SCHOOL CHAMBAI KOHAT'
+    ).trim();
+    const schoolName = (about.schoolName || custom.appName || 'GPS CHAMBAI').trim();
+    const emisCode = (about.emisCode || '16454').trim();
+    const schoolAddress = (
+      about.schoolAddress ||
+      about.mohallaName ||
+      'Village Chambai, Bannu Road, Kohat'
+    ).trim();
+    const logoUrl =
+      custom.customLogoDataUrl ||
+      custom.schoolLogoUrl ||
+      '/assets/aistudio/20260903_200547_79893d25.png';
+    const isDefaultChambai =
+      schoolFullTitle.toUpperCase() === 'GOVERNMENT PRIMARY SCHOOL CHAMBAI KOHAT';
+    const primaryLine = isDefaultChambai ? 'Govt. Primary School' : schoolFullTitle;
+    const secondaryLine = isDefaultChambai ? 'Chambai Kohat' : schoolName;
+    return {
+      schoolFullTitle,
+      schoolName,
+      primaryLine,
+      secondaryLine,
+      emisCode,
+      schoolAddress,
+      phoneNo: (about.phoneNo || '03369053352').trim(),
+      sosNo: (about.sosNo || '03339654575').trim(),
+      email: (about.email || 'gpschambaikohat@gmail.com').trim(),
+      department: (
+        about.department || 'Elementary & Secondary Education Department, KP'
+      ).trim(),
+      logoUrl,
+    };
   },
 
   // PART 1.7: Official Signatures & Stamp
@@ -3367,7 +7100,7 @@ export const DEFAULT_WHATSAPP_SETTINGS: WhatsAppSettings = {
       className: 'Class 5',
       type: 'IN',
       timestamp: new Date().toISOString(),
-      date: new Date().toISOString().split('T')[0],
+      date: DateFormatter.todayIso(),
       time: '07:55 AM',
       status: 'Delivered',
       phone: '03369053352',

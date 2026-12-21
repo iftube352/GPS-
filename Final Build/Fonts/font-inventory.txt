@@ -1,0 +1,43 @@
+================================================================================
+GPS CHAMBAI KOHAT (v1.1.3 / versionCode 24) — MY FONTS COMPLETE INVENTORY
+================================================================================
+Total Valid Fonts   : 32 (Urdu/RTL: 11, English/Display: 21)
+Newly Moved Fonts   : 4 (Blogger Sans-Bold.ttf, Blogger Sans.ttf.ttf, Jameel Noori Nastaleeq Regular.ttf, Urdu (Pakistan) 26.ttf)
+Preserved Old Fonts : 28
+Ignored Non-Fonts   : 1
+--------------------------------------------------------------------------------
+ 1. [EXISTING] AndroidClock Regular                 | AndroidClock.ttf                       | .TTF  | English  |      4,540 B
+ 2. [NEW]      Blogger Sans Bold                    | Blogger Sans-Bold.ttf                  | .TTF  | English  |    168,008 B
+ 3. [NEW]      Blogger Sans                         | Blogger Sans.ttf.ttf                   | .TTF  | English  |    160,432 B
+ 4. [EXISTING] facebook Bold                        | facebook.ttf                           | .TTF  | English  |     23,320 B
+ 5. [EXISTING] Google September 2015 Regular        | Google.ttf                             | .TTF  | English  |     80,992 B
+ 6. [EXISTING] Instagram                            | Instagram.ttf                          | .TTF  | English  |     19,120 B
+ 7. [NEW]      Jameel Noori Nastaleeq               | Jameel Noori Nastaleeq Regular.ttf     | .TTF  | Urdu/RTL | 10,784,980 B
+ 8. [EXISTING] KG Primary Dots                      | KG Primary Dots.ttf                    | .TTF  | English  |    117,332 B
+ 9. [EXISTING] Space Age                            | KPESE.ttf                              | .TTF  | English  |     26,736 B
+10. [EXISTING] Likee                                | Likee.ttf                              | .TTF  | English  |     13,224 B
+11. [EXISTING] My Stamp Arial                       | My Stamp.ttf                           | .TTF  | Urdu/RTL |    976,396 B
+12. [EXISTING] NokiaKokia                           | Nokia.ttf                              | .TTF  | English  |      9,536 B
+13. [EXISTING] noorehira                            | Noorehira.ttf                          | .TTF  | Urdu/RTL |    135,232 B
+14. [EXISTING] noorehuda                            | Noorehuda.ttf                          | .TTF  | Urdu/RTL |    192,112 B
+15. [EXISTING] Noto Nastaliq Urdu Bold              | Noto Nastaliq Urdu-Bold.ttf            | .TTF  | Urdu/RTL |    529,984 B
+16. [EXISTING] Noto Nastaliq Urdu Regular           | Noto Nastaliq Urdu-Regular.ttf         | .TTF  | Urdu/RTL |    529,108 B
+17. [EXISTING] Noto Color Emoji                     | NotoColorEmoji.ttf                     | .TTF  | English  |  2,813,064 B
+18. [EXISTING] Pashtu Asad                          | Pashtu Asad.ttf                        | .TTF  | Urdu/RTL |    148,548 B
+19. [EXISTING] Pencil Nastaleeq                     | Pencil Nastaleeq.ttf                   | .TTF  | Urdu/RTL |    187,752 B
+20. [EXISTING] Pinterest                            | Pinterest.otf                          | .OTF  | English  |     35,976 B
+21. [EXISTING] SamsungOne-700                       | Samsung One.ttf                        | .TTF  | English  |    692,516 B
+22. [EXISTING] SamsungOneUI Bold                    | Samsung OneUI.ttf                      | .TTF  | English  |  1,760,328 B
+23. [EXISTING] SamsungSharpSans-Medium              | Samsung Sharp Sans.ttf                 | .TTF  | English  |    106,832 B
+24. [EXISTING] SAMSUNG                              | SAMSUNG.ttf                            | .TTF  | English  |     68,424 B
+25. [EXISTING] Social Logos                         | Social Logos.ttf                       | .TTF  | English  |     45,096 B
+26. [EXISTING] Social Media 2019                    | Social Media 2019.ttf                  | .TTF  | English  |     53,008 B
+27. [EXISTING] TikTok                               | TikTok.ttf                             | .TTF  | English  |     18,656 B
+28. [EXISTING] twitter                              | Twitter.ttf                            | .TTF  | English  |     21,364 B
+29. [EXISTING] Urdu (Pakistan) 2024                 | Urdu (Pakistan) 2024.ttf               | .TTF  | Urdu/RTL | 14,031,944 B
+30. [NEW]      Urdu (Pakistan) 26                   | Urdu (Pakistan) 26.ttf                 | .TTF  | Urdu/RTL | 14,158,808 B
+31. [EXISTING] Urdu (Pakistan) 28 March 2021        | Urdu (Pakistan) 28 March 2021.ttf      | .TTF  | Urdu/RTL | 14,160,076 B
+32. [EXISTING] TradeGothic-BoldCondTwenty           | Youtube.otf                            | .OTF  | English  |     17,568 B
+--------------------------------------------------------------------------------
+SKIPPED NON-FONT FILES:
+  - Naqsha_Awqat_Nimaz_Kohat.pdf (Unsupported file extension .pdf)

@@ -1,5 +1,6 @@
 import { StudentRecord } from '../types';
 import { StorageFolderService } from './storageFolderService';
+import { DateFormatter } from '../utils/dateFormatter';
 
 export interface WhatsAppCloudApiSettings {
   enabled: boolean;
@@ -116,19 +117,10 @@ export function formatTime12Hour(dateObj: Date = new Date()): string {
 }
 
 export function formatReadableDate(dateStr?: string): string {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  if (Number.isNaN(d.getTime())) {
-    return new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+  if (!dateStr || !dateStr.trim()) {
+    return DateFormatter.todayFormatted();
   }
-  return d.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return DateFormatter.format(dateStr, DateFormatter.todayFormatted());
 }
 
 export const WhatsAppNotificationService = {
@@ -249,7 +241,7 @@ export const WhatsAppNotificationService = {
   }> {
     const resolvedDirection = options.direction || options.eventType || 'IN';
     const settings = this.getSettings();
-    const todayIso = options.dateIso || new Date().toISOString().split('T')[0];
+    const todayIso = options.dateIso || DateFormatter.todayIso();
     const timeStr = options.timeFormatted || formatTime12Hour();
     const readableDate = formatReadableDate(todayIso);
 
@@ -269,7 +261,7 @@ export const WhatsAppNotificationService = {
       date: readableDate,
     });
 
-    const normalizedPhone = normalizePakistanPhoneForWhatsApp(options.student.contactNo);
+    const normalizedPhone = normalizePakistanPhoneForWhatsApp(options.student.contactNo || '');
     const waUrl = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(messageText)}`;
 
     // Deduplication check for automatic IN / OUT within the same day

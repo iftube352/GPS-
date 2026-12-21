@@ -23,6 +23,8 @@ import { translations } from '../../../i18n/translations';
 import { StorageService } from '../../../services/storage';
 import { Modal } from '../../common/Modal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { DateFormatter } from '../../../utils/dateFormatter';
+import { FormattedDateInput } from '../../common/FormattedDateInput';
 
 interface OfficeSubmoduleProps {
   onBack: () => void;
@@ -51,7 +53,7 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
     urduTitle: '',
     category: 'Notification' as OfficeDocCategory,
     referenceNo: '',
-    date: new Date().toISOString().split('T')[0],
+    date: DateFormatter.todayIso(),
     issuingAuthority: 'District Education Officer (M) Kohat',
     fileFormat: 'PDF' as OfficeFileFormat,
     fileName: '',
@@ -71,7 +73,7 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
       urduTitle: '',
       category: 'Notification',
       referenceNo: `DEO/KHT/${new Date().getFullYear()}/${Math.floor(100 + Math.random() * 900)}`,
-      date: new Date().toISOString().split('T')[0],
+      date: DateFormatter.todayIso(),
       issuingAuthority: 'District Education Officer (M) Kohat',
       fileFormat: 'PDF',
       fileName: 'Office_Document.pdf',
@@ -88,12 +90,12 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
       title: doc.title,
       urduTitle: doc.urduTitle || '',
       category: doc.category,
-      referenceNo: doc.referenceNo,
+      referenceNo: doc.referenceNo || '',
       date: doc.date,
-      issuingAuthority: doc.issuingAuthority,
-      fileFormat: doc.fileFormat,
-      fileName: doc.fileName,
-      fileSize: doc.fileSize,
+      issuingAuthority: doc.issuingAuthority || '',
+      fileFormat: doc.fileFormat || 'PDF',
+      fileName: doc.fileName || '',
+      fileSize: doc.fileSize || '1.0 MB',
       fileDataUrl: doc.fileDataUrl || '',
       description: doc.description || ''
     });
@@ -169,13 +171,13 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
     if (doc.fileDataUrl) {
       const link = document.createElement('a');
       link.href = doc.fileDataUrl;
-      link.download = doc.fileName;
+      link.download = doc.fileName || `${doc.title.replace(/\s+/g, '_')}.pdf`;
       link.click();
       return;
     }
 
     // Generate fallback text or document content
-    const content = `GOVERNMENT PRIMARY SCHOOL CHAMBAI KOHAT\nElementary & Secondary Education Department KP\n\nTitle: ${doc.title}\nReference No: ${doc.referenceNo}\nDate: ${doc.date}\nIssuing Authority: ${doc.issuingAuthority}\nCategory: ${doc.category}\nFormat: ${doc.fileFormat}\n\nDescription:\n${doc.description || 'Official departmental record archived in GPS Chambai electronic database.'}\n\nVerified by: Headmaster GPS Chambai Kohat`;
+    const content = `GOVERNMENT PRIMARY SCHOOL CHAMBAI KOHAT\nElementary & Secondary Education Department KP\n\nTitle: ${doc.title}\nReference No: ${doc.referenceNo}\nDate: ${DateFormatter.format(doc.date)}\nIssuing Authority: ${doc.issuingAuthority}\nCategory: ${doc.category}\nFormat: ${doc.fileFormat}\n\nDescription:\n${doc.description || 'Official departmental record archived in GPS Chambai electronic database.'}\n\nVerified by: Headmaster GPS Chambai Kohat`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -192,8 +194,8 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
     const matchesSearch = 
       doc.title.toLowerCase().includes(query) ||
       (doc.urduTitle && doc.urduTitle.toLowerCase().includes(query)) ||
-      doc.referenceNo.toLowerCase().includes(query) ||
-      doc.issuingAuthority.toLowerCase().includes(query) ||
+      (doc.referenceNo || '').toLowerCase().includes(query) ||
+      (doc.issuingAuthority || '').toLowerCase().includes(query) ||
       (doc.description && doc.description.toLowerCase().includes(query));
 
     return matchesTab && matchesFormat && matchesSearch;
@@ -219,6 +221,12 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
           icon: FileCheck,
           label: 'Word'
         };
+      default:
+        return {
+          bg: 'bg-slate-50 text-slate-700 border-slate-200',
+          icon: FileText,
+          label: 'PDF'
+        };
     }
   };
 
@@ -236,15 +244,16 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
   return (
     <div className="space-y-5 pb-20">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex items-center gap-3">
+      <div className="gps-module-header bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+            className="gps-btn-icon bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+            aria-label="Back"
           >
-            <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+            <ArrowLeft size={16} className="rtl:rotate-180" />
           </button>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xl font-bold text-slate-900 leading-tight">
               {t.moduleOffice}
             </h2>
@@ -256,15 +265,15 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
 
         <button
           onClick={handleOpenAdd}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
+          className="gps-btn gps-btn-sm bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white border-emerald-700 shadow-sm"
         >
-          <Plus className="w-4 h-4" />
+          <Plus size={15} />
           <span>{t.addDocument}</span>
         </button>
       </div>
 
       {/* Tabs: All, Notifications, Orders, Performas */}
-      <div className="flex flex-wrap gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200 text-xs">
+      <div className="gps-btn-grid p-1.5 bg-slate-100 rounded-2xl border border-slate-200">
         {[
           { id: 'all', label: t.officeTabAll, count: documents.length },
           { id: 'Notification', label: t.officeTabNotifications, count: documents.filter(d => d.category === 'Notification').length },
@@ -274,14 +283,14 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
           <button
             key={tab.id}
             onClick={() => setSelectedTab(tab.id as 'all' | OfficeDocCategory)}
-            className={`flex-1 min-w-[120px] py-2 px-3 rounded-xl font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
+            className={`gps-btn gps-btn-sm gps-btn-full border-transparent ${
               selectedTab === tab.id
                 ? 'bg-white text-emerald-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'bg-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             <span>{tab.label}</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
               selectedTab === tab.id ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
             }`}>
               {tab.count}
@@ -327,7 +336,7 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredDocs.map((doc) => {
-            const fmt = getFormatBadge(doc.fileFormat);
+            const fmt = getFormatBadge(doc.fileFormat || 'PDF');
             const FmtIcon = fmt.icon;
             const catBadge = getCategoryBadge(doc.category);
 
@@ -370,7 +379,7 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
 
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-slate-500">{t.date}:</span>
-                      <span className="font-mono text-slate-800">{doc.date}</span>
+                      <span className="font-mono text-slate-800">{DateFormatter.format(doc.date)}</span>
                     </div>
 
                     <div className="flex items-center justify-between text-[11px]">
@@ -389,37 +398,41 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
                 </div>
 
                 {/* Actions */}
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-1">
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                  <div className="gps-icon-bar">
                     <button
                       onClick={() => setViewingDoc(doc)}
-                      className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                      className="gps-btn-icon bg-slate-50 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border-slate-200"
                       title={t.viewDocument}
+                      aria-label={t.viewDocument}
                     >
-                      <Eye className="w-4 h-4" />
+                      <Eye size={16} />
                     </button>
                     <button
                       onClick={() => handleDownloadFile(doc)}
-                      className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                      className="gps-btn-icon bg-slate-50 text-slate-600 hover:text-blue-700 hover:bg-blue-50 border-slate-200"
                       title={t.downloadDocument}
+                      aria-label={t.downloadDocument}
                     >
-                      <Download className="w-4 h-4" />
+                      <Download size={16} />
                     </button>
                     <button
                       onClick={() => handleOpenEdit(doc)}
-                      className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
+                      className="gps-btn-icon bg-slate-50 text-slate-600 hover:text-amber-700 hover:bg-amber-50 border-slate-200"
                       title={t.edit}
+                      aria-label={t.edit}
                     >
-                      <Edit2 className="w-4 h-4" />
+                      <Edit2 size={16} />
                     </button>
                   </div>
 
                   <button
                     onClick={() => setDocToDelete(doc)}
-                    className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                    className="gps-btn-icon bg-slate-50 text-slate-500 hover:text-red-700 hover:bg-red-50 border-slate-200"
                     title={t.delete}
+                    aria-label={t.delete}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 size={16} />
                   </button>
                 </div>
               </div>
@@ -513,12 +526,12 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 {t.date} *
               </label>
-              <input
-                type="date"
+              <FormattedDateInput
                 required
                 value={formData.date}
-                onChange={(e) => setFormData(prev => ({ ...prev, date: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500"
+                onChange={(val) => setFormData(prev => ({ ...prev, date: val }))}
+                aria-label={t.date}
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white"
               />
             </div>
           </div>
@@ -545,7 +558,7 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
             <div className="border-2 border-dashed border-slate-200 hover:border-emerald-500 rounded-xl p-3 text-center transition-colors">
               <input
                 type="file"
-                accept=".pdf,.xlsx,.xls,.docx,.doc,.csv"
+                accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,.txt,.jpg,.jpeg,.png,.webp"
                 onChange={handleFileUpload}
                 className="hidden"
                 id="office-doc-upload"
@@ -553,9 +566,9 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
               <label htmlFor="office-doc-upload" className="cursor-pointer block">
                 <Upload className="w-6 h-6 text-slate-400 mx-auto mb-1" />
                 <span className="text-xs font-semibold text-emerald-800">
-                  {formData.fileName ? formData.fileName : (currentLang === 'ur' ? 'پی ڈی ایف، ایکسل یا ورڈ فائل منتخب کریں' : 'Choose PDF, Excel, or Word file')}
+                  {formData.fileName ? formData.fileName : (currentLang === 'ur' ? 'پی ڈی ایف، ورڈ، ایکسل، CSV، ٹیکسٹ یا تصویر منتخب کریں' : 'Choose PDF, DOCX, XLSX, CSV, TXT, or Image')}
                 </span>
-                <p className="text-[10px] text-slate-400 mt-0.5">Supports .pdf, .xlsx, .docx (Max 15MB)</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Supports .pdf, .docx, .doc, .xlsx, .xls, .csv, .txt, .jpg, .png</p>
               </label>
             </div>
           </div>
@@ -573,17 +586,17 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="gps-btn-row pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setIsAddModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
+              className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-sm transition-colors"
+              className="gps-btn bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 shadow-sm"
             >
               {t.save}
             </button>
@@ -616,7 +629,7 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 font-serif">
               <div className="flex justify-between items-center text-xs border-b border-slate-200 pb-2">
                 <span className="font-mono font-bold text-slate-700">Ref: {viewingDoc.referenceNo}</span>
-                <span className="font-mono text-slate-700">Date: {viewingDoc.date}</span>
+                <span className="font-mono text-slate-700">Date: {DateFormatter.format(viewingDoc.date)}</span>
               </div>
 
               <div className="text-center py-2">
@@ -650,18 +663,18 @@ export const OfficeSubmodule: React.FC<OfficeSubmoduleProps> = ({
             </div>
 
             {/* Modal Actions */}
-            <div className="flex justify-between items-center pt-2 border-t border-slate-100">
+            <div className="gps-btn-row pt-2 border-t border-slate-100">
               <button
                 onClick={() => handleDownloadFile(viewingDoc)}
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors"
+                className="gps-btn bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 shadow-sm"
               >
-                <Download className="w-4 h-4" />
+                <Download size={15} />
                 <span>{t.downloadDocument} ({viewingDoc.fileFormat})</span>
               </button>
 
               <button
                 onClick={() => setViewingDoc(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
+                className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
               >
                 {t.close}
               </button>

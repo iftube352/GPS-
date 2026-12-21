@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Palette,
   Upload,
@@ -35,9 +35,15 @@ import {
   Moon,
   Search,
   Plus,
+  Building2,
+  Edit3,
+  Eye,
+  X,
 } from 'lucide-react';
 import { AppCustomizationSettings, CustomThemePreset, StudentRecord } from '../../types';
 import { StorageService, DEFAULT_CUSTOMIZATION } from '../../services/storage';
+import { ThemeService } from '../../services/themeService';
+import { useModuleBottomActions } from '../common/GlobalBottomActionBar';
 import { readFileAsDataUrl, printHtmlDocument, exportAndSaveRealPdf } from '../../services/printAndFileService';
 import {
   WhatsAppNotificationService,
@@ -47,8 +53,9 @@ import {
 import { BUILT_IN_ICON_LIBRARY, RenderModuleIcon } from '../common/MonochromeIcons';
 import { HOME_MODULES } from './HomeScreen';
 import { OTHER_CORE_MODULES } from './OtherModule/OtherDashboard';
-import { ProfileCvA4View } from './ProfileCvA4View';
 import { SchoolAboutSection } from './SchoolAboutSection';
+import { requestAppExitDialog } from '../../services/navigationGuardService';
+import { DateFormatter } from '../../utils/dateFormatter';
 
 interface ProfileCustomizationModuleProps {
   lang: 'en' | 'ur';
@@ -86,9 +93,7 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
   lang,
   onToggleLang,
 }) => {
-  const [activeTab, setActiveTab] = useState<
-    'teacher_profile' | 'whatsapp' | 'customize' | 'about'
-  >('teacher_profile');
+  const [activeTab, setActiveTab] = useState<'whatsapp' | 'customize' | 'about'>('whatsapp');
   const [customizeSection, setCustomizeSection] = useState<
     'themes' | 'colors' | 'names' | 'icons' | 'layout'
   >('themes');
@@ -124,6 +129,48 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
   const teacherPhotoInputRef = useRef<HTMLInputElement>(null);
   const [activeIconUploadKey, setActiveIconUploadKey] = useState<string>('admission');
   const moduleIconInputRef = useRef<HTMLInputElement>(null);
+
+  const [schoolProfile, setSchoolProfile] = useState(() =>
+    StorageService.getResolvedSchoolProfile()
+  );
+  const [editingSchoolProfile, setEditingSchoolProfile] = useState(false);
+  const [previewSchoolProfile, setPreviewSchoolProfile] = useState(false);
+  const [profileFullTitleDraft, setProfileFullTitleDraft] = useState(
+    () => StorageService.getResolvedSchoolProfile().schoolFullTitle
+  );
+  const [profileShortNameDraft, setProfileShortNameDraft] = useState(
+    () => StorageService.getResolvedSchoolProfile().schoolName
+  );
+  const [profileEmisDraft, setProfileEmisDraft] = useState(
+    () => StorageService.getResolvedSchoolProfile().emisCode
+  );
+  const [profileAddressDraft, setProfileAddressDraft] = useState(
+    () => StorageService.getResolvedSchoolProfile().schoolAddress
+  );
+  const [profileLogoDraft, setProfileLogoDraft] = useState(
+    () => StorageService.getResolvedSchoolProfile().logoUrl
+  );
+  const schoolProfileLogoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const refreshProfile = () => {
+      const resolved = StorageService.getResolvedSchoolProfile();
+      setSchoolProfile(resolved);
+      if (!editingSchoolProfile) {
+        setProfileFullTitleDraft(resolved.schoolFullTitle);
+        setProfileShortNameDraft(resolved.schoolName);
+        setProfileEmisDraft(resolved.emisCode);
+        setProfileAddressDraft(resolved.schoolAddress);
+        setProfileLogoDraft(resolved.logoUrl);
+      }
+    };
+    window.addEventListener('gps-school-about-updated', refreshProfile);
+    window.addEventListener('gps-customization-updated', refreshProfile);
+    return () => {
+      window.removeEventListener('gps-school-about-updated', refreshProfile);
+      window.removeEventListener('gps-customization-updated', refreshProfile);
+    };
+  }, [editingSchoolProfile]);
 
   const showToast = (msg: string) => {
     setSavedNotice(msg);
@@ -193,6 +240,70 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
     }
   };
 
+  const handleUploadSchoolProfileLogo = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const res = await readFileAsDataUrl(file, 'Other', 'School Logo');
+      setProfileLogoDraft(res.dataUrl);
+      showToast('Logo image loaded — tap Save Profile to apply everywhere.');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveSchoolProfile = () => {
+    const cleanFullTitle =
+      profileFullTitleDraft.trim() || 'GOVERNMENT PRIMARY SCHOOL CHAMBAI KOHAT';
+    const cleanShortName = profileShortNameDraft.trim() || cleanFullTitle;
+    const cleanEmis = profileEmisDraft.trim() || '16454';
+    const cleanAddress =
+      profileAddressDraft.trim() || 'Village Chambai, Bannu Road, Kohat';
+    const cleanLogo =
+      profileLogoDraft.trim() || '/assets/aistudio/20260903_200547_79893d25.png';
+
+    const currentAbout = StorageService.getSchoolAbout();
+    StorageService.saveSchoolAbout({
+      ...currentAbout,
+      schoolFullTitle: cleanFullTitle,
+      schoolName: cleanShortName,
+      emisCode: cleanEmis,
+      schoolAddress: cleanAddress,
+      mohallaName: cleanAddress,
+    });
+
+    const latestCust = StorageService.getCustomization();
+    const updatedCust: AppCustomizationSettings = {
+      ...latestCust,
+      schoolLogoUrl: cleanLogo,
+      customLogoDataUrl: cleanLogo,
+      appName: cleanShortName,
+      appSubtitle: `${cleanAddress} • EMIS: ${cleanEmis}`,
+    };
+    setSettings(updatedCust);
+    StorageService.saveCustomization(updatedCust);
+    setSchoolProfile(StorageService.getResolvedSchoolProfile());
+    setEditingSchoolProfile(false);
+    showToast(
+      lang === 'ur'
+        ? 'اسکول پروفائل محفوظ اور پوری ایپ میں اپڈیٹ ہو گیا!'
+        : 'School Profile saved & synchronized across Splash, Dashboard, Side Menu, About & Contact!'
+    );
+  };
+
+  const handleCancelSchoolProfileEdit = () => {
+    const resolved = StorageService.getResolvedSchoolProfile();
+    setProfileFullTitleDraft(resolved.schoolFullTitle);
+    setProfileShortNameDraft(resolved.schoolName);
+    setProfileEmisDraft(resolved.emisCode);
+    setProfileAddressDraft(resolved.schoolAddress);
+    setProfileLogoDraft(resolved.logoUrl);
+    setEditingSchoolProfile(false);
+  };
+
   const handleUploadModuleCustomIcon = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -250,7 +361,7 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
         (item, idx) => `
         <tr>
           <td>${idx + 1}</td>
-          <td>${item.date} ${item.time}</td>
+          <td>${DateFormatter.format(item.date)} ${item.time}</td>
           <td><strong>${item.studentName}</strong><br/><span style="font-size:10px;color:#555;">F/Name: ${item.fatherName} (${item.className})</span></td>
           <td>${item.parentPhone}</td>
           <td><strong>${item.direction}</strong></td>
@@ -303,23 +414,24 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
   };
 
   const handlePrintAboutDocument = () => {
+    const data = StorageService.getSchoolAbout();
     printHtmlDocument(
-      'About GPS Chambai Kohat — Official EMIS 16454 School Profile',
+      `About ${data.schoolName || 'GPS Chambai Kohat'} — Official EMIS ${data.emisCode} School Profile`,
       `
         <div style="border:3px solid #065f46;border-radius:16px;padding:18px;">
-          <h2 style="font-size:18px;font-weight:900;color:#065f46;margin-bottom:4px;">GOVERNMENT PRIMARY SCHOOL CHAMBAI KOHAT (EMIS: 16454 - APPROVED)</h2>
-          <p style="font-size:12px;margin-bottom:12px;">Department: Elementary and Secondary Education Department (E&SED) Khyber Pakhtunkhwa</p>
+          <h2 style="font-size:18px;font-weight:900;color:#065f46;margin-bottom:4px;">${data.schoolFullTitle} (EMIS: ${data.emisCode} - ${data.approvalStatus})</h2>
+          <p style="font-size:12px;margin-bottom:12px;">Department: ${data.department}</p>
           <table>
             <tbody>
-              <tr><th>School Name</th><td>GPS CHAMBAI</td><th>EMIS Code</th><td>16454 (Approved)</td></tr>
-              <tr><th>DDO Code</th><td>KT6088</td><th>School Level</th><td>PRIMARY (MALE)</td></tr>
-              <tr><th>Circle Name</th><td>1 JARMA / 2 JARMA</td><th>Union Council</th><td>SUR GUL</td></tr>
-              <tr><th>Tehsil & District</th><td>KOHAT</td><th>Division</th><td>KOHAT</td></tr>
-              <tr><th>NA / PK</th><td>NA-35 / PK-91</td><th>Coordinates</th><td>X: 33.5139, Y: 71.4165</td></tr>
-              <tr><th>Instruction Medium</th><td>ENGLISH</td><th>Urban / Rural</th><td>RURAL (SUMMER ZONE)</td></tr>
-              <tr><th>Phone #</th><td>03369053352</td><th>SOS #</th><td>03339654575</td></tr>
-              <tr><th>Email</th><td>gpschambaikohat@gmail.com</td><th>Post Office</th><td>BISE Kohat</td></tr>
-              <tr><th>Village / Mohalla</th><td colspan="3">Village Chambai Bannu Road Kohat</td></tr>
+              <tr><th>School Name</th><td>${data.schoolName}</td><th>EMIS Code</th><td>${data.emisCode} (${data.approvalStatus})</td></tr>
+              <tr><th>DDO Code</th><td>${data.ddoCode}</td><th>School Level</th><td>${data.schoolLevel} (${data.officeSchoolGender})</td></tr>
+              <tr><th>Circle Name</th><td>${data.circleName}</td><th>Union Council</th><td>${data.unionCouncil}</td></tr>
+              <tr><th>Tehsil & District</th><td>${data.district}</td><th>Division</th><td>${data.division}</td></tr>
+              <tr><th>NA / PK</th><td>NA-${data.na} / PK-${data.pk}</td><th>Coordinates</th><td>X: ${data.xPoint}, Y: ${data.yPoint}</td></tr>
+              <tr><th>Instruction Medium</th><td>${data.instructionMedium}</td><th>Urban / Rural</th><td>${data.urbanRural} (${data.weatherZone})</td></tr>
+              <tr><th>Phone #</th><td>${data.phoneNo}</td><th>SOS #</th><td>${data.sosNo}</td></tr>
+              <tr><th>Email</th><td>${data.email}</td><th>Post Office</th><td>${data.postOffice}</td></tr>
+              <tr><th>School Address</th><td colspan="3">${data.schoolAddress || data.mohallaName}</td></tr>
             </tbody>
           </table>
         </div>
@@ -335,52 +447,64 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
       s.admissionNo.toLowerCase().includes(waSearchQuery.toLowerCase())
   );
 
+  useModuleBottomActions(
+    'profile_customization',
+    [
+      {
+        id: 'save_profile_settings',
+        label: 'Save',
+        labelUr: 'محفوظ',
+        icon: <Save size={15} />,
+        variant: 'primary',
+        onClick: handleSaveSettings,
+      },
+      {
+        id: 'print_profile_doc',
+        label: activeTab === 'about' ? 'Print School' : 'Print Alerts',
+        labelUr: 'پرنٹ',
+        icon: <Printer size={15} />,
+        variant: 'info',
+        onClick: activeTab === 'about' ? handlePrintAboutDocument : handlePrintWhatsAppHistory,
+      },
+      ...(onToggleLang
+        ? [
+            {
+              id: 'toggle_app_lang',
+              label: lang === 'en' ? 'اردو' : 'English',
+              labelUr: 'English',
+              icon: <Globe size={15} />,
+              variant: 'warning' as const,
+              onClick: onToggleLang,
+            },
+          ]
+        : []),
+    ],
+    [lang, activeTab]
+  );
+
   return (
     <div className="p-3.5 space-y-4 pb-8 animate-fade-in">
-      {/* Header with Language Selection Button & Current App Version Display */}
-      <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 rounded-3xl p-4 text-white shadow-lg flex flex-wrap items-center justify-between gap-2">
-        <div>
+      {/* Header with Current App Version Display & Separate Exit Button */}
+      <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 rounded-3xl p-4 text-white shadow-lg gps-module-header flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2.5 py-0.5 rounded-full">
-              Official Profile, WhatsApp Alerts &amp; Settings
+              WhatsApp Alert &amp; School About • v1.6.4
             </span>
           </div>
           <h2 className="text-lg font-black tracking-tight mt-1">
-            {lang === 'ur' ? 'پروفائل اور ایپ کی ترتیبات' : 'Profile & App Settings'}
+            {lang === 'ur' ? 'واٹس ایپ الرٹ اور سکول کی معلومات' : 'WhatsApp Alert & School About'}
           </h2>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Language Selection Button moved to Profile Page (Requirement 4) */}
-          {onToggleLang && (
-            <button
-              type="button"
-              onClick={onToggleLang}
-              className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-              title="Switch Application Language (English / اردو)"
-            >
-              <Globe size={14} />
-              <span>{lang === 'en' ? 'Language: اردو' : 'Language: English'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handlePrintTeacherProfile}
-            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 shadow-md"
-            title="Print Official Profile & HRIS CV"
-          >
-            <Printer size={14} />
-            <span className="hidden xs:inline">Print Profile</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveSettings}
-            className="px-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-black flex items-center gap-1 shadow-md"
-          >
-            <Save size={14} />
-            <span>Save</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="profile-exit-app-btn"
+          onClick={() => requestAppExitDialog()}
+          className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm border border-rose-400/40 cursor-pointer shrink-0"
+        >
+          <LogOut size={14} />
+          <span>{lang === 'ur' ? 'ایپ بند کریں' : 'Exit App'}</span>
+        </button>
       </div>
 
       {savedNotice && (
@@ -390,210 +514,243 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
         </div>
       )}
 
-      {/* 3 Tabs: 1. Profile CV (A4) | 2. WhatsApp Alerts | 3. School About */}
-      <div className="grid grid-cols-3 gap-1.5 bg-slate-200 p-1 rounded-2xl">
+      {/* Synchronized School Profile & Identity Card (Single Source of Truth) */}
+      <div
+        data-testid="school-profile-identity-card"
+        className="bg-white/95 dark:bg-slate-900/90 rounded-3xl p-4 border-2 border-emerald-600/70 dark:border-emerald-500/60 shadow-md space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={editingSchoolProfile ? profileLogoDraft : schoolProfile.logoUrl}
+              alt={schoolProfile.schoolName}
+              className="w-12 h-12 rounded-2xl object-contain bg-white border-2 border-emerald-500/40 p-1 shrink-0 shadow-xs"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Building2 size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  {lang === 'ur' ? 'اسکول پروفائل اور شناخت' : 'School Profile & Identity'}
+                </span>
+              </div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                {schoolProfile.schoolFullTitle}
+              </h3>
+              <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
+                EMIS: {schoolProfile.emisCode} • {schoolProfile.schoolAddress}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="school-profile-preview-btn"
+              onClick={() => setPreviewSchoolProfile((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1 border cursor-pointer transition-colors ${
+                previewSchoolProfile
+                  ? 'bg-sky-600 text-white border-sky-500'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Eye size={13} />
+              <span>{lang === 'ur' ? 'پیش نظارہ' : 'Preview'}</span>
+            </button>
+            {!editingSchoolProfile && (
+              <button
+                type="button"
+                data-testid="school-profile-edit-btn"
+                onClick={() => {
+                  const resolved = StorageService.getResolvedSchoolProfile();
+                  setProfileFullTitleDraft(resolved.schoolFullTitle);
+                  setProfileShortNameDraft(resolved.schoolName);
+                  setProfileEmisDraft(resolved.emisCode);
+                  setProfileAddressDraft(resolved.schoolAddress);
+                  setProfileLogoDraft(resolved.logoUrl);
+                  setEditingSchoolProfile(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer shadow-xs"
+              >
+                <Edit3 size={13} />
+                <span>{lang === 'ur' ? 'ترمیم' : 'Edit'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {previewSchoolProfile && (
+          <div className="rounded-2xl p-3 bg-gradient-to-r from-[#064E3B] via-[#065F46] to-[#047857] text-white flex items-center gap-3 shadow-inner">
+            <img
+              src={editingSchoolProfile ? profileLogoDraft : schoolProfile.logoUrl}
+              alt="Preview Logo"
+              className="w-12 h-12 rounded-full object-contain border-2 border-amber-300 bg-white/95 p-0.5 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-black truncate">
+                {editingSchoolProfile
+                  ? profileFullTitleDraft || schoolProfile.schoolFullTitle
+                  : schoolProfile.schoolFullTitle}
+              </div>
+              <div className="text-[11px] font-bold text-amber-300 mt-0.5">
+                EMIS Code:{' '}
+                {editingSchoolProfile ? profileEmisDraft || schoolProfile.emisCode : schoolProfile.emisCode}
+              </div>
+              <div className="text-[10.5px] font-semibold text-emerald-100/95 truncate">
+                {editingSchoolProfile
+                  ? profileAddressDraft || schoolProfile.schoolAddress
+                  : schoolProfile.schoolAddress}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {editingSchoolProfile && (
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+              <img
+                src={profileLogoDraft}
+                alt="Draft School Logo"
+                className="w-12 h-12 rounded-xl object-contain bg-white border border-slate-300 p-1 shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="text-[11px] font-black text-slate-800 dark:text-white">
+                  {lang === 'ur' ? 'اسکول لوگو تبدیل کریں' : 'School Logo Image'}
+                </div>
+                <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  Synced on Splash, Dashboard, Side Menu & Reports
+                </div>
+              </div>
+              <input
+                ref={schoolProfileLogoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleUploadSchoolProfileLogo}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => schoolProfileLogoInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+              >
+                <Upload size={13} />
+                <span>{lang === 'ur' ? 'اپلوڈ' : 'Upload Logo'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setProfileLogoDraft('/assets/aistudio/20260903_200547_79893d25.png')
+                }
+                className="px-2.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw size={12} />
+                <span>Reset</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                  {lang === 'ur' ? 'اسکول کا مکمل نام' : 'School Full Name'}
+                </label>
+                <input
+                  type="text"
+                  data-testid="school-profile-fulltitle-input"
+                  value={profileFullTitleDraft}
+                  onChange={(e) => setProfileFullTitleDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                  {lang === 'ur' ? 'مختصر نام' : 'Short Display Name'}
+                </label>
+                <input
+                  type="text"
+                  data-testid="school-profile-shortname-input"
+                  value={profileShortNameDraft}
+                  onChange={(e) => setProfileShortNameDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                  {lang === 'ur' ? 'ایم آئی ایس کوڈ' : 'EMIS Code'}
+                </label>
+                <input
+                  type="text"
+                  data-testid="school-profile-emis-input"
+                  value={profileEmisDraft}
+                  onChange={(e) => setProfileEmisDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                  {lang === 'ur' ? 'اسکول کا پتہ' : 'School Address'}
+                </label>
+                <input
+                  type="text"
+                  data-testid="school-profile-address-input"
+                  value={profileAddressDraft}
+                  onChange={(e) => setProfileAddressDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="school-profile-cancel-btn"
+                onClick={handleCancelSchoolProfileEdit}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-slate-200 text-xs font-black flex items-center gap-1 cursor-pointer"
+              >
+                <X size={13} />
+                <span>{lang === 'ur' ? 'منسوخ' : 'Cancel'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="school-profile-save-btn"
+                onClick={handleSaveSchoolProfile}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Save size={13} />
+                <span>{lang === 'ur' ? 'پروفائل محفوظ کریں' : 'Save Profile'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 2 Tabs Only: 1. WhatsApp Alert | 2. School About */}
+      <div className="grid grid-cols-2 gap-1.5 bg-slate-200 p-1.5 rounded-2xl">
         <button
-          onClick={() => setActiveTab('teacher_profile')}
-          className={`py-2.5 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 ${
-            activeTab === 'teacher_profile'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-700'
-          }`}
-        >
-          <UserCheck size={14} />
-          <span>1. Profile CV (A4)</span>
-        </button>
-        <button
+          type="button"
           onClick={() => setActiveTab('whatsapp')}
-          className={`py-2.5 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 ${
+          className={`gps-btn gps-btn-sm ${
             activeTab === 'whatsapp'
               ? 'bg-emerald-700 text-white shadow-xs'
-              : 'text-slate-700'
+              : 'bg-transparent text-slate-700 hover:bg-white/70'
           }`}
         >
-          <MessageSquare size={14} />
-          <span>2. WhatsApp Alerts</span>
+          <MessageSquare size={15} />
+          <span>1. WhatsApp Alert</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('about')}
-          className={`py-2.5 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 ${
-            activeTab === 'about' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700'
+          className={`gps-btn gps-btn-sm ${
+            activeTab === 'about'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-transparent text-slate-700 hover:bg-white/70'
           }`}
         >
-          <FileText size={14} />
-          <span>3. School About</span>
+          <FileText size={15} />
+          <span>2. School About</span>
         </button>
       </div>
 
-      {/* Hidden Photo Input for Teacher Portrait */}
-      <input
-        ref={teacherPhotoInputRef}
-        type="file"
-        accept=".jpg,.jpeg,.png,.webp"
-        onChange={(e) => handleUploadImage(e, 'teacherProfilePhotoUrl')}
-        className="hidden"
-      />
-
-      {/* TAB 1: ORIGINAL REFERENCE 029 A4 PROFILE CV + DIGITAL BUSINESS CARD */}
-      {activeTab === 'teacher_profile' && (
-        <div className="space-y-6">
-          {/* PART 1: ORIGINAL CV DESIGN IN A4 PAGE FORMAT (IMAGE 029) WITH EDIT, SAVE & EXPORT */}
-          <ProfileCvA4View
-            onPhotoUpdated={(newUrl) =>
-              setSettings((prev) => ({ ...prev, teacherProfilePhotoUrl: newUrl }))
-            }
-          />
-
-          {/* CARD 1: MY DIGITAL BUSINESS CARD */}
-          <div className="max-w-md mx-auto bg-white rounded-3xl overflow-hidden shadow-xl border-2 border-slate-900">
-            <div className="relative h-44 bg-gradient-to-br from-neutral-950 via-neutral-900 to-red-700 flex flex-col items-center justify-end pb-4 overflow-hidden">
-              <div
-                className="absolute -bottom-10 -left-10 w-64 h-28 bg-red-600 rotate-12 opacity-90"
-                style={{ clipPath: 'polygon(0 0, 100% 40%, 100% 100%, 0% 100%)' }}
-              />
-              <div
-                className="absolute -bottom-12 -right-10 w-64 h-28 bg-red-700 -rotate-12 opacity-90"
-                style={{ clipPath: 'polygon(0 40%, 100% 0, 100% 100%, 0% 100%)' }}
-              />
-
-              {/* Circular Portrait with Red Ring */}
-              <div className="relative z-10 w-28 h-28 rounded-full border-4 border-red-600 bg-slate-900 shadow-2xl overflow-hidden flex items-center justify-center group">
-                <img
-                  src={settings.teacherProfilePhotoUrl || '/assets/aistudio/Microsoft_Profile_78e13ce1.png'}
-                  alt="Muhammad Irfan"
-                  className="w-full h-full object-cover object-top"
-                />
-                <button
-                  type="button"
-                  onClick={() => teacherPhotoInputRef.current?.click()}
-                  className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[10px] font-black"
-                  title="Upload Portrait Photo"
-                >
-                  <Camera size={16} />
-                  <span>Photo</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="pt-3 pb-5 px-6 text-center space-y-1">
-              <div className="flex justify-center mb-1">
-                <button
-                  type="button"
-                  onClick={() => teacherPhotoInputRef.current?.click()}
-                  className="text-[10px] font-black text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-0.5 rounded-full flex items-center gap-1"
-                >
-                  <Camera size={11} />
-                  <span>Change Profile Photo</span>
-                </button>
-              </div>
-              <h3 className="text-2xl font-black text-slate-900 tracking-tight">
-                Muhammad Irfan
-              </h3>
-              <p className="text-sm font-extrabold text-slate-600">
-                PST (BPS - 12) • Personal No: 10829368
-              </p>
-
-              <div className="pt-4 space-y-3 text-left max-w-xs mx-auto">
-                <a
-                  href="tel:03369053352"
-                  className="flex items-center gap-3.5 p-2 rounded-2xl hover:bg-slate-50 transition-colors"
-                >
-                  <div className="w-10 h-10 rounded-full bg-red-700 text-white flex items-center justify-center shrink-0 shadow-md">
-                    <Phone size={18} />
-                  </div>
-                  <span className="text-base font-black text-slate-900 tracking-wide">
-                    0336 90 53 352
-                  </span>
-                </a>
-
-                <a
-                  href="mailto:m.irfan.25389@gmail.com"
-                  className="flex items-center gap-3.5 p-2 rounded-2xl hover:bg-slate-50 transition-colors"
-                >
-                  <div className="w-10 h-10 rounded-full bg-red-700 text-white flex items-center justify-center shrink-0 shadow-md">
-                    <Mail size={18} />
-                  </div>
-                  <span className="text-sm font-black text-slate-900 break-all">
-                    m.irfan.25389@gmail.com
-                  </span>
-                </a>
-
-                <a
-                  href="https://maps.app.goo.gl/jtnBTQZVrFqfp9j8A"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-3.5 p-2 rounded-2xl hover:bg-red-50/60 transition-colors group cursor-pointer"
-                  title="Open Chambai Kohat on Google Maps"
-                >
-                  <div className="w-10 h-10 rounded-full bg-red-700 text-white flex items-center justify-center shrink-0 shadow-md group-hover:bg-red-600 transition-colors">
-                    <MapPin size={18} />
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-base font-black text-slate-900 group-hover:text-red-700 underline decoration-dotted underline-offset-4 transition-colors">
-                      Chambai Kohat
-                    </span>
-                    <ExternalLink size={14} className="text-slate-400 group-hover:text-red-600" />
-                  </div>
-                </a>
-              </div>
-
-              <div className="pt-5 flex items-center justify-center gap-2.5 flex-wrap">
-                {[
-                  {
-                    label: 'Facebook',
-                    iconSrc: '/assets/aistudio/facebook_b4556ed7.png',
-                    href: 'https://web.facebook.com/gpschambaikohat/',
-                  },
-                  {
-                    label: 'Instagram',
-                    iconSrc: '/assets/aistudio/instagram_be056fee.png',
-                    href: 'https://www.instagram.com/mirfan25389',
-                  },
-                  {
-                    label: 'Twitter / X',
-                    iconSrc: '/assets/aistudio/twitter_4c1342d0.png',
-                    href: 'https://twitter.com/mirfan25389',
-                  },
-                  {
-                    label: 'LinkedIn',
-                    iconSrc: '/assets/aistudio/linkdin_91d33015.png',
-                    href: 'https://www.linkedin.com',
-                  },
-                  {
-                    label: 'WhatsApp',
-                    iconSrc: '/assets/aistudio/whatsapp_236996ca.png',
-                    href: 'https://wa.me/923369053352',
-                  },
-                  {
-                    label: 'YouTube',
-                    iconSrc: '/assets/aistudio/yputube_d9e9a0fb.png',
-                    href: 'https://www.youtube.com/@GPSChambaiKohat',
-                  },
-                ].map((soc) => (
-                  <a
-                    key={soc.label}
-                    href={soc.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={soc.label}
-                    className="w-10 h-10 rounded-2xl bg-white border border-slate-200 shadow-md p-1.5 flex items-center justify-center hover:scale-110 active:scale-95 transition-transform"
-                  >
-                    <img
-                      src={soc.iconSrc}
-                      alt={soc.label}
-                      className="w-full h-full object-contain"
-                    />
-                  </a>
-                ))}
-              </div>
-            </div>
-
-            <div className="h-3 bg-gradient-to-r from-red-800 via-red-600 to-neutral-900" />
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: WHATSAPP MESSAGING & PARENT NOTIFICATION SYSTEM (REQUIREMENT 1) */}
+      {/* TAB 1: WHATSAPP MESSAGING & PARENT NOTIFICATION SYSTEM (REQUIREMENT 1) */}
       {activeTab === 'whatsapp' && (
         <div className="space-y-4">
           {/* Top Overview & Mode Selector */}
@@ -610,30 +767,16 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                   Supports Official WhatsApp Business Cloud API (Background Auto-Send) &amp; Manual WhatsApp (wa.me)
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('gps-open-folder-modal', {
-                        detail: { folderPath: 'GPS Chambai/WhatsApp' },
-                      })
-                    )
-                  }
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black flex items-center gap-1"
-                >
-                  <FolderOpen size={13} />
-                  <span>WhatsApp Folder</span>
-                </button>
+              <div className="gps-btn-toolbar">
                 <button
                   type="button"
                   onClick={() => {
                     WhatsAppNotificationService.saveSettings(waSettings);
                     showToast('WhatsApp Notification Settings saved!');
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
+                  className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white"
                 >
-                  <Save size={13} />
+                  <Save size={15} />
                   <span>Save Config</span>
                 </button>
               </div>
@@ -706,7 +849,7 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                   <ShieldCheck size={15} className="text-emerald-600" />
                   Select WhatsApp Delivery Mode:
                 </span>
-                <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
+                <div className="gps-btn-row bg-white p-1.5 rounded-xl border border-slate-200 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => {
@@ -714,13 +857,13 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                       setWaSettings(next);
                       WhatsAppNotificationService.saveSettings(next);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                    className={`gps-btn gps-btn-sm ${
                       waSettings.mode === 'cloud_api'
                         ? 'bg-emerald-700 text-white'
-                        : 'text-slate-600 hover:bg-slate-100'
+                        : 'bg-transparent text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    1. WhatsApp Business Cloud API (Auto)
+                    1. Cloud API (Auto)
                   </button>
                   <button
                     type="button"
@@ -729,13 +872,13 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                       setWaSettings(next);
                       WhatsAppNotificationService.saveSettings(next);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                    className={`gps-btn gps-btn-sm ${
                       waSettings.mode === 'manual_wa'
                         ? 'bg-emerald-700 text-white'
-                        : 'text-slate-600 hover:bg-slate-100'
+                        : 'bg-transparent text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    2. Manual WhatsApp Option (wa.me)
+                    2. Manual (wa.me)
                   </button>
                 </div>
               </div>
@@ -883,16 +1026,16 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
               />
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="gps-btn-grid">
               <button
                 type="button"
                 onClick={() => {
                   const st = students.find((s) => s.id === selectedStudentId);
                   if (st) void handleTriggerStudentInOut(st, 'IN', true);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm"
+                className="gps-btn bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
               >
-                <LogIn size={14} />
+                <LogIn size={16} />
                 <span>Send Student IN Alert</span>
               </button>
               <button
@@ -901,9 +1044,9 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                   const st = students.find((s) => s.id === selectedStudentId);
                   if (st) void handleTriggerStudentInOut(st, 'OUT', true);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-sm"
+                className="gps-btn bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm"
               >
-                <LogOut size={14} />
+                <LogOut size={16} />
                 <span>Send Student OUT Alert</span>
               </button>
               <button
@@ -912,9 +1055,9 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                   const st = students.find((s) => s.id === selectedStudentId);
                   if (st) void handleTriggerStudentInOut(st, 'CUSTOM', true);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center gap-1.5 shadow-sm"
+                className="gps-btn bg-slate-900 hover:bg-slate-800 text-white shadow-sm"
               >
-                <Send size={14} />
+                <Send size={16} />
                 <span>Send Custom WhatsApp Message</span>
               </button>
             </div>
@@ -1059,7 +1202,7 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                           ({log.className}) • {log.parentPhone}
                         </span>
                         <span className="text-[10px] font-bold text-slate-400">
-                          {log.date} at {log.time}
+                          {DateFormatter.format(log.date)} at {log.time}
                         </span>
                       </div>
                       <p className="text-slate-700 font-semibold leading-snug">{log.messageText}</p>
@@ -1241,7 +1384,8 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                       <div
                         className="text-[11px] font-bold font-urdu truncate"
                         style={{
-                          fontFamily: "'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif",
+                          fontFamily:
+                            "var(--urdu-font-family, var(--app-font-urdu, 'Jameel Noori Nastaleeq', serif))",
                         }}
                       >
                         {cName?.ur?.trim() || sampleCard.defaultUr}
@@ -1334,15 +1478,16 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                       <button
                         key={preset.mode}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          ThemeService.syncFromCustomization(preset.mode);
                           updateSettingsWithHistory({
                             ...settings,
                             themeMode: preset.mode,
                             headerBgColor: preset.headerBg,
                             homeBgColor: preset.homeBg,
                             appBgColor: preset.appBg,
-                          })
-                        }
+                          });
+                        }}
                         className={`p-3 rounded-2xl border-2 text-left transition-all ${
                           active
                             ? 'border-emerald-600 bg-emerald-50/70 shadow-sm'
@@ -1950,7 +2095,8 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                               })
                             }
                             style={{
-                              fontFamily: "'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif",
+                              fontFamily:
+                                "var(--urdu-font-family, var(--app-font-urdu, 'Jameel Noori Nastaleeq', serif))",
                             }}
                             className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white font-urdu"
                           />
@@ -2350,7 +2496,8 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
                               <div
                                 className="text-[11px] font-bold text-slate-600 font-urdu truncate"
                                 style={{
-                                  fontFamily: "'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif",
+                                  fontFamily:
+                                    "var(--urdu-font-family, var(--app-font-urdu, 'Jameel Noori Nastaleeq', serif))",
                                 }}
                               >
                                 {settings.cardCustomNames?.[mod.customKey]?.ur || mod.ur}

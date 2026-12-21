@@ -26,9 +26,31 @@ import { StorageService } from '../../services/storage';
 import {
   OFFICIAL_SIX_CLASSES,
   OfficialClassMeta,
+  getClassMetaByIdOrName,
   getSubjectsForClass,
   ADMISSION_CATEGORY_META,
 } from '../../utils/classColors';
+import { ADMISSION_LAUNCH_INTENT_KEY } from './AdmissionModule';
+import { DateFormatter } from '../../utils/dateFormatter';
+
+export const CLASS_LAUNCH_INTENT_KEY = 'gps_class_launch_intent_v1';
+
+interface ClassLaunchIntent {
+  classId?: string | null;
+  tab?: 'students' | 'books' | 'results' | 'info';
+}
+
+function consumeClassLaunchIntent(): ClassLaunchIntent | null {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(CLASS_LAUNCH_INTENT_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(CLASS_LAUNCH_INTENT_KEY);
+    return JSON.parse(raw) as ClassLaunchIntent;
+  } catch {
+    return null;
+  }
+}
 import {
   printHtmlDocument,
   exportAndSaveRealPdf,
@@ -38,6 +60,9 @@ import {
 } from '../../services/printAndFileService';
 import { StorageFolderService, StoredFileRecord } from '../../services/storageFolderService';
 import { ViewModeToggle, useViewMode } from '../common/ViewModeToggle';
+import { useModuleBottomActions } from '../common/GlobalBottomActionBar';
+import { UniversalFilePicker } from '../common/UniversalFilePicker';
+import { StudentDetailView } from './StudentPhotoGridAndDetail';
 
 interface ClassModuleProps {
   lang: 'en' | 'ur';
@@ -50,8 +75,16 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
   const [books, setBooks] = useState<BookguideItem[]>([]);
   const [results, setResults] = useState<ExamResult[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [selectedClass, setSelectedClass] = useState<OfficialClassMeta | null>(null);
-  const [activeTab, setActiveTab] = useState<'students' | 'books' | 'results' | 'info'>('students');
+  const [initialIntent] = useState<ClassLaunchIntent | null>(() =>
+    consumeClassLaunchIntent()
+  );
+  const [selectedClass, setSelectedClass] = useState<OfficialClassMeta | null>(() => {
+    if (!initialIntent?.classId) return null;
+    return OFFICIAL_SIX_CLASSES.find((c) => c.id === initialIntent.classId) || getClassMetaByIdOrName(initialIntent.classId);
+  });
+  const [activeTab, setActiveTab] = useState<'students' | 'books' | 'results' | 'info'>(
+    initialIntent?.tab || 'students'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useViewMode('class_module', 'grid');
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -59,6 +92,8 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
   const classPhotoInputRef = useRef<HTMLInputElement>(null);
   const [studentPhotoTargetId, setStudentPhotoTargetId] = useState<string | null>(null);
   const studentPhotoInputRef = useRef<HTMLInputElement>(null);
+  const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
+  const [detailInitialTab, setDetailInitialTab] = useState<'id_card' | 'profile'>('id_card');
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
@@ -66,15 +101,44 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
   };
 
   const refreshData = () => {
-    setStudents(StorageService.getStudents());
-    setStaff(StorageService.getStaff());
+    setStudents(StorageService.getActiveStudents());
+    setStaff(StorageService.getTeachingStaff());
     setBooks(StorageService.getBooks());
     setResults(StorageService.getResults());
     setAttendance(StorageService.getAttendance());
   };
 
   useEffect(() => {
+    const applyLaunchIntent = () => {
+      const nextIntent = consumeClassLaunchIntent();
+      if (!nextIntent) return;
+      if (nextIntent.classId) {
+        const matched =
+          OFFICIAL_SIX_CLASSES.find((c) => c.id === nextIntent.classId) ||
+          getClassMetaByIdOrName(nextIntent.classId);
+        setSelectedClass(matched);
+      } else {
+        setSelectedClass(null);
+      }
+      if (nextIntent.tab) {
+        setActiveTab(nextIntent.tab);
+      } else {
+        setActiveTab('students');
+      }
+    };
     refreshData();
+    window.addEventListener('gps-students-updated', refreshData);
+    window.addEventListener('gps-staff-updated', refreshData);
+    window.addEventListener('gps-results-updated', refreshData);
+    window.addEventListener('gps-attendance-updated', refreshData);
+    window.addEventListener('gps-class-launch-intent', applyLaunchIntent);
+    return () => {
+      window.removeEventListener('gps-students-updated', refreshData);
+      window.removeEventListener('gps-staff-updated', refreshData);
+      window.removeEventListener('gps-results-updated', refreshData);
+      window.removeEventListener('gps-attendance-updated', refreshData);
+      window.removeEventListener('gps-class-launch-intent', applyLaunchIntent);
+    };
   }, []);
 
   useEffect(() => {
@@ -87,12 +151,12 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
   const getClassStudents = (cls: OfficialClassMeta) => {
     return students.filter((s) => {
       const c = (s.classId || '').toLowerCase();
-      if (cls.id === 'c-kachi') return c.includes('kachi') || c.includes('kg') || c.includes('ece');
-      if (cls.id === 'c-1') return c === 'c-1' || c.includes('1st') || c.includes('class 1');
-      if (cls.id === 'c-2') return c === 'c-2' || c.includes('2nd') || c.includes('class 2');
-      if (cls.id === 'c-3') return c === 'c-3' || c.includes('3rd') || c.includes('class 3');
-      if (cls.id === 'c-4') return c === 'c-4' || c.includes('4th') || c.includes('class 4');
-      if (cls.id === 'c-5') return c === 'c-5' || c.includes('5th') || c.includes('class 5');
+      if (cls.id === 'c-kachi') return c.includes('kachi') || c.includes('kg') || c.includes('ece') || getClassMetaByIdOrName(s.classId).id === 'c-kachi';
+      if (cls.id === 'c-1') return c === 'c-1' || c.includes('1st') || c.includes('class 1') || getClassMetaByIdOrName(s.classId).id === 'c-1';
+      if (cls.id === 'c-2') return c === 'c-2' || c.includes('2nd') || c.includes('class 2') || getClassMetaByIdOrName(s.classId).id === 'c-2';
+      if (cls.id === 'c-3') return c === 'c-3' || c.includes('3rd') || c.includes('class 3') || getClassMetaByIdOrName(s.classId).id === 'c-3';
+      if (cls.id === 'c-4') return c === 'c-4' || c.includes('4th') || c.includes('class 4') || getClassMetaByIdOrName(s.classId).id === 'c-4';
+      if (cls.id === 'c-5') return c === 'c-5' || c.includes('5th') || c.includes('class 5') || getClassMetaByIdOrName(s.classId).id === 'c-5';
       return s.classId === cls.id;
     });
   };
@@ -116,7 +180,7 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
           <td><strong>${s.name}</strong></td>
           <td>${s.fatherName}</td>
           <td>${s.admissionCategory || 'F'}</td>
-          <td>${s.admissionDate || '-'}</td>
+          <td>${DateFormatter.format(s.admissionDate, '-')}</td>
           <td>${s.contactNo || '-'}</td>
         </tr>
       `
@@ -169,7 +233,7 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
         s.name,
         s.fatherName,
         s.admissionCategory || 'F',
-        s.admissionDate || '-',
+        DateFormatter.format(s.admissionDate, '-'),
         s.contactNo || '-',
       ]),
       `${cls.displayName.replace(/\s+/g, '_')}_Register.pdf`,
@@ -216,6 +280,66 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
     e.target.value = '';
   };
 
+  useModuleBottomActions(
+    'classes',
+    selectedClass
+      ? [
+          {
+            id: 'back',
+            label: 'Classes',
+            labelUr: 'کلاسز',
+            icon: <ArrowLeft size={15} />,
+            variant: 'neutral',
+            onClick: () => setSelectedClass(null),
+            title: 'Back to All Classes',
+          },
+          {
+            id: 'upload_class_photo',
+            label: 'Upload',
+            labelUr: 'اپلوڈ',
+            icon: <Camera size={15} />,
+            variant: 'info',
+            onClick: () => classPhotoInputRef.current?.click(),
+            title: 'Upload Class Photo / File From Phone Storage',
+          },
+          {
+            id: 'print_class',
+            label: 'Print',
+            labelUr: 'پرنٹ',
+            icon: <Printer size={15} />,
+            variant: 'primary',
+            onClick: () => handlePrintClassSummary(selectedClass),
+          },
+          {
+            id: 'pdf_class',
+            label: 'PDF',
+            labelUr: 'پی ڈی ایف',
+            icon: <Download size={15} />,
+            variant: 'warning',
+            onClick: () => handleExportClassPdf(selectedClass),
+          },
+          {
+            id: 'doc_class',
+            label: 'DOC',
+            labelUr: 'ورڈ',
+            icon: <FileText size={15} />,
+            variant: 'secondary',
+            onClick: () => handleExportClassDoc(selectedClass),
+          },
+        ]
+      : [
+          {
+            id: 'toggle_view_classes',
+            label: viewMode === 'grid' ? 'List View' : 'Grid View',
+            labelUr: viewMode === 'grid' ? 'لسٹ' : 'گرڈ',
+            icon: <Users size={15} />,
+            variant: 'primary',
+            onClick: () => setViewMode(viewMode === 'grid' ? 'list' : 'grid'),
+          },
+        ],
+    [selectedClass?.id, viewMode, students.length]
+  );
+
   // Class Detail Screen when a class card is selected
   if (selectedClass) {
     const classStudents = getClassStudents(selectedClass).filter(
@@ -226,7 +350,7 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
         (s.rollNo || '').toLowerCase().includes(searchQuery.toLowerCase())
     );
     const classBooks = books.filter(
-      (b) => b.classId === selectedClass.id || b.className.toLowerCase().includes(selectedClass.shortCode.toLowerCase())
+      (b) => b.classId === selectedClass.id || (b.className || '').toLowerCase().includes(selectedClass.shortCode.toLowerCase())
     );
     const officialSubjects = getSubjectsForClass(selectedClass.kpSubjectDropdownLabel);
     const classResults = results.filter((r) => r.classId === selectedClass.id);
@@ -244,7 +368,7 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
         <input
           ref={classPhotoInputRef}
           type="file"
-          accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx"
+          accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
           onChange={handleUploadClassPhoto}
           className="hidden"
         />
@@ -261,64 +385,77 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
           className="rounded-3xl p-4 text-white shadow-lg relative overflow-hidden"
           style={{ backgroundColor: selectedClass.hex }}
         >
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="relative z-10 gps-module-header">
+            <div className="flex items-center gap-3 min-w-0">
               <button
+                type="button"
                 onClick={() => setSelectedClass(null)}
-                className="w-9 h-9 rounded-xl bg-black/20 hover:bg-black/30 flex items-center justify-center text-white transition-all active:scale-95"
+                aria-label="Back to Classes"
+                title="Back"
+                className="gps-btn-icon bg-black/20 hover:bg-black/30 text-white"
               >
-                <ArrowLeft size={18} />
+                <ArrowLeft size={16} />
               </button>
-              <div>
+              <div className="min-w-0">
                 <span className="text-[10px] font-black uppercase tracking-widest bg-black/20 px-2 py-0.5 rounded-full">
                   Class {selectedClass.badgeNumber} • GPS Chambai/{folderName}
                 </span>
-                <h2 className="text-xl font-black tracking-tight mt-0.5">
+                <h2 className="text-xl font-black tracking-tight mt-0.5 truncate">
                   {selectedClass.displayName} ({selectedClass.urduName})
                 </h2>
-                <p className="text-xs font-semibold opacity-95">
+                <p className="text-xs font-semibold opacity-95 truncate">
                   Teacher: {teacher ? `${teacher.name} (${teacher.designation})` : 'Unassigned'} •{' '}
                   {getClassStudents(selectedClass).length} Students
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex flex-wrap items-center gap-2">
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      sessionStorage.setItem(
+                        ADMISSION_LAUNCH_INTENT_KEY,
+                        JSON.stringify({
+                          classFilter: selectedClass.id,
+                          section: 'students',
+                        })
+                      );
+                      window.dispatchEvent(new Event('gps-admission-launch-intent'));
+                    } catch {
+                      // ignore
+                    }
+                    onNavigate('admission_students_record');
+                  }}
+                  className="gps-btn gps-btn-sm bg-black/25 hover:bg-black/40 text-white border-white/25"
+                >
+                  <Users size={14} />
+                  <span>{lang === 'ur' ? 'طلبہ ریکارڈ' : 'Students Record'}</span>
+                </button>
+              )}
               <ViewModeToggle mode={viewMode} onChange={setViewMode} dark />
-              <button
-                onClick={() => classPhotoInputRef.current?.click()}
-                className="px-2.5 py-2 rounded-xl bg-black/25 hover:bg-black/35 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
-              >
-                <Camera size={13} />
-                <span>Upload Class Photo</span>
-              </button>
-              <button
-                onClick={() => handlePrintClassSummary(selectedClass)}
-                className="px-2.5 py-2 rounded-xl bg-white text-slate-900 text-[11px] font-black flex items-center gap-1 shadow-md active:scale-95"
-              >
-                <Printer size={13} />
-                <span>Print</span>
-              </button>
-              <button
-                onClick={() => handleExportClassPdf(selectedClass)}
-                className="px-2.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow-md active:scale-95"
-              >
-                <Download size={13} />
-                <span>PDF</span>
-              </button>
-              <button
-                onClick={() => handleExportClassDoc(selectedClass)}
-                className="px-2.5 py-2 rounded-xl bg-sky-100 text-sky-950 text-[11px] font-black flex items-center gap-1 shadow-md active:scale-95"
-              >
-                <FileText size={13} />
-                <span>DOC</span>
-              </button>
+              <UniversalFilePicker
+                category="all"
+                targetFolder={`Class/${folderName}`}
+                moduleName={`Class ${selectedClass.displayName}`}
+                compact
+                lang={lang}
+                onImported={(res) => {
+                  const ok = res.filter((r) => r.ok);
+                  if (ok.length > 0) {
+                    setClassFiles(StorageFolderService.getFilesInFolder(`Class/${folderName}`));
+                    showToast(`Imported ${ok.length} file(s) into GPS CHAMBAI/Class/${folderName}/`);
+                  }
+                }}
+              />
             </div>
           </div>
         </div>
 
-        {/* Sub-navigation Tabs: Students, Books, Results, Related Info */}
-        <div className="grid grid-cols-4 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
+        {/* Sub-navigation Tabs: Responsive 2x2 on mobile, 4-column on sm+ */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
           {[
             { id: 'students', label: `Students (${getClassStudents(selectedClass).length})`, icon: Users },
             { id: 'books', label: `Books (${officialSubjects.length})`, icon: BookOpen },
@@ -329,11 +466,12 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
             const active = activeTab === tab.id;
             return (
               <button
+                type="button"
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
                 style={active ? { backgroundColor: selectedClass.hex, color: '#FFFFFF' } : undefined}
-                className={`py-2 px-2 rounded-xl text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-1 transition-all ${
-                  active ? 'shadow-sm' : 'text-slate-700 hover:bg-white/60'
+                className={`gps-btn gps-btn-sm w-full ${
+                  active ? 'shadow-sm' : 'bg-transparent text-slate-700 hover:bg-white/60'
                 }`}
               >
                 <Icon size={14} />
@@ -346,97 +484,186 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
         {/* TAB 1: STUDENTS */}
         {activeTab === 'students' && (
           <div className="space-y-3">
-            <div className="relative">
-              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search student in this class by name, roll no, or admission no..."
-                className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            {(() => {
+              const detailStudent = detailStudentId
+                ? students.find((s) => s.id === detailStudentId) || null
+                : null;
+              if (detailStudent) {
+                return (
+                  <StudentDetailView
+                    student={detailStudent}
+                    allFilteredStudents={classStudents.length > 0 ? classStudents : students}
+                    initialTab={detailInitialTab}
+                    lang={lang}
+                    onBackToGrid={() => setDetailStudentId(null)}
+                    onSelectAnotherStudent={(nextSt) => setDetailStudentId(nextSt.id)}
+                    onEditAdmissionRecord={() => {
+                      if (onNavigate) onNavigate('admission_students_record');
+                    }}
+                    onDeleteStudent={(st) => {
+                      StorageService.archiveStudent(st.id, 'Archived via Class Module');
+                      setDetailStudentId(null);
+                      refreshData();
+                      showToast(`Archived ${st.name} (${st.admissionNo})`);
+                    }}
+                    onStudentUpdated={(updated) => {
+                      refreshData();
+                      setDetailStudentId(updated.id);
+                    }}
+                    onNavigate={onNavigate}
+                  />
+                );
+              }
 
-            {classStudents.length === 0 ? (
-              <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
-                <p className="text-sm font-bold text-slate-500">No students found in {selectedClass.displayName}.</p>
-                {onNavigate && (
-                  <button
-                    onClick={() => onNavigate('admission')}
-                    className="mt-3 px-4 py-2 rounded-xl text-white text-xs font-black"
-                    style={{ backgroundColor: selectedClass.hex }}
-                  >
-                    Go to Admission Module
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className={viewMode === 'grid' ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'space-y-3'}>
-                {classStudents.map((st, idx) => (
-                  <div
-                    key={st.id}
-                    className="relative rounded-[24px] p-4 text-white shadow-md overflow-hidden flex items-center justify-between gap-3"
-                    style={{ backgroundColor: selectedClass.hex }}
-                  >
-                    <div
-                      className="absolute right-0 top-0 bottom-0 w-28 pointer-events-none"
-                      style={{
-                        background: 'rgba(0,0,0,0.14)',
-                        borderTopLeftRadius: '90px',
-                        borderBottomLeftRadius: '90px',
-                      }}
+              return (
+                <>
+                  <div className="relative">
+                    <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search student in this class by name, roll no, or admission no..."
+                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
+                  </div>
 
-                    <div className="flex items-center gap-3.5 min-w-0 z-10">
-                      <div className="relative shrink-0">
-                        <img
-                          src={st.photoUrl}
-                          alt={st.name}
-                          className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-md bg-white"
-                        />
+                  {classStudents.length === 0 ? (
+                    <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
+                      <p className="text-sm font-bold text-slate-500">No students found in {selectedClass.displayName}.</p>
+                      {onNavigate && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setStudentPhotoTargetId(st.id);
-                            studentPhotoInputRef.current?.click();
-                          }}
-                          className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-slate-900 text-white flex items-center justify-center border border-white shadow-xs"
-                          title="Change Student Photo"
+                          onClick={() => onNavigate('admission_new_admission')}
+                          className="gps-btn mt-3 text-white shadow-sm"
+                          style={{ backgroundColor: selectedClass.hex }}
                         >
-                          <Camera size={11} />
+                          New Admission
                         </button>
-                      </div>
-                      <div className="min-w-0">
-                        <h4 className="text-base font-black leading-tight truncate">{st.name}</h4>
-                        <p className="text-xs font-semibold opacity-95 truncate">
-                          S/O: {st.fatherName} •{' '}
-                          {st.admissionCategory ? ADMISSION_CATEGORY_META[st.admissionCategory]?.fullLabel : 'F — Fresh'}
-                        </p>
-                        <div className="flex items-center gap-4 mt-2 text-[11px]">
-                          <div>
-                            <div className="font-black">{st.admissionNo}</div>
-                            <div className="text-[9px] opacity-85">Adm No</div>
-                          </div>
-                          <div>
-                            <div className="font-black">{st.rollNo || idx + 1}</div>
-                            <div className="text-[9px] opacity-85">Roll No</div>
-                          </div>
-                          <div>
-                            <div className="font-black">{st.admissionDate}</div>
-                            <div className="text-[9px] opacity-85">Adm Date</div>
-                          </div>
-                        </div>
-                      </div>
+                      )}
                     </div>
+                  ) : (
+                    <div
+                      className={
+                        viewMode === 'grid'
+                          ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'
+                          : 'space-y-3'
+                      }
+                    >
+                      {classStudents.map((st, idx) => {
+                        const displayPhoto = st.photoUrl?.trim() || st.avatarUrl?.trim() || '';
+                        return (
+                          <div
+                            key={st.id}
+                            className="relative rounded-[24px] p-4 text-white shadow-md overflow-hidden flex items-center justify-between gap-3"
+                            style={{ backgroundColor: selectedClass.hex }}
+                          >
+                            <div
+                              className="absolute right-0 top-0 bottom-0 w-28 pointer-events-none"
+                              style={{
+                                background: 'rgba(0,0,0,0.14)',
+                                borderTopLeftRadius: '90px',
+                                borderBottomLeftRadius: '90px',
+                              }}
+                            />
 
-                    <div className="relative z-10 text-center shrink-0 w-20">
-                      <div className="text-xl font-black leading-none">{st.rollNo || idx + 1}</div>
-                      <div className="text-[10px] font-bold opacity-90 mt-1">{selectedClass.shortCode}</div>
+                            <div className="flex items-center gap-3.5 min-w-0 z-10">
+                              <div className="relative shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDetailInitialTab('id_card');
+                                    setDetailStudentId(st.id);
+                                  }}
+                                  title={`Click to open ${st.name}'s ID Card & Student Profile`}
+                                  className="block rounded-2xl overflow-hidden border-[3px] border-white shadow-md bg-white cursor-pointer hover:scale-105 transition-transform"
+                                >
+                                  {displayPhoto ? (
+                                    <img
+                                      src={displayPhoto}
+                                      alt={st.name}
+                                      className="w-15 h-15 object-cover"
+                                    />
+                                  ) : (
+                                    <div className="w-15 h-15 bg-white/95 text-slate-800 flex items-center justify-center font-black text-lg">
+                                      {(st.name || 'S').slice(0, 1).toUpperCase()}
+                                    </div>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStudentPhotoTargetId(st.id);
+                                    studentPhotoInputRef.current?.click();
+                                  }}
+                                  className="absolute -bottom-1 -right-1 w-6 h-6 rounded-lg bg-slate-900 text-white flex items-center justify-center border border-white shadow-xs cursor-pointer"
+                                  title="Change Student Photo"
+                                >
+                                  <Camera size={11} />
+                                </button>
+                              </div>
+                              <div
+                                onClick={() => {
+                                  setDetailInitialTab('id_card');
+                                  setDetailStudentId(st.id);
+                                }}
+                                className="min-w-0 cursor-pointer"
+                              >
+                                <h4 className="text-base font-black leading-tight truncate hover:underline">
+                                  {st.name}
+                                </h4>
+                                <p className="text-xs font-semibold opacity-95 truncate">
+                                  S/O: {st.fatherName} •{' '}
+                                  {st.admissionCategory ? ADMISSION_CATEGORY_META[st.admissionCategory]?.fullLabel : 'F — Fresh'}
+                                </p>
+                                <div className="flex items-center gap-4 mt-2 text-[11px]">
+                                  <div>
+                                    <div className="font-black">{st.admissionNo}</div>
+                                    <div className="text-[9px] opacity-85">Adm No</div>
+                                  </div>
+                                  <div>
+                                    <div className="font-black">{st.rollNo || idx + 1}</div>
+                                    <div className="text-[9px] opacity-85">Roll No</div>
+                                  </div>
+                                  <div>
+                                    <div className="font-black">{DateFormatter.format(st.admissionDate)}</div>
+                                    <div className="text-[9px] opacity-85">Adm Date</div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="relative z-10 flex flex-col items-end gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDetailInitialTab('id_card');
+                                  setDetailStudentId(st.id);
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-white/95 text-slate-900 text-[10px] font-black shadow-2xs hover:bg-white cursor-pointer"
+                              >
+                                ID Card
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDetailInitialTab('profile');
+                                  setDetailStudentId(st.id);
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-black/30 hover:bg-black/45 text-white text-[10px] font-black cursor-pointer"
+                              >
+                                Profile
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -513,11 +740,12 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
                 <p className="text-xs font-bold text-slate-500">No exam result records saved for this class yet.</p>
                 {onNavigate && (
                   <button
+                    type="button"
                     onClick={() => onNavigate('other_results')}
-                    className="mt-3 px-4 py-2 rounded-xl text-white text-xs font-black"
+                    className="gps-btn mt-3 text-white shadow-sm"
                     style={{ backgroundColor: selectedClass.hex }}
                   >
-                    Open Result Module
+                    Open Report Card Module
                   </button>
                 )}
               </div>
@@ -575,13 +803,14 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
             </div>
 
             <div className="pt-2">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <h4 className="text-xs font-black text-slate-700">
                   Saved Class Photos & Documents (GPS Chambai/Class/{folderName})
                 </h4>
                 <button
+                  type="button"
                   onClick={() => classPhotoInputRef.current?.click()}
-                  className="text-[11px] font-black text-emerald-700 hover:underline"
+                  className="gps-btn gps-btn-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80"
                 >
                   + Upload Photo / PDF
                 </button>
@@ -595,15 +824,16 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
                   {classFiles.map((cf) => (
                     <div
                       key={cf.id}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
                     >
-                      <div className="truncate pr-2">
+                      <div className="min-w-0 flex-1 pr-2">
                         <div className="font-black text-slate-800 truncate">{cf.fileName}</div>
                         <div className="text-[10px] text-slate-500 font-semibold">
                           {StorageFolderService.formatFileSize(cf.fileSize)} • {cf.createdAt.split('T')[0]}
                         </div>
                       </div>
                       <button
+                        type="button"
                         onClick={async () => {
                           const dataUrl = await StorageFolderService.getFileDataUrl(cf.id);
                           if (dataUrl) {
@@ -616,9 +846,9 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
                             });
                           }
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-black flex items-center gap-1 shrink-0"
+                        className="gps-btn gps-btn-sm bg-slate-900 hover:bg-slate-800 text-white"
                       >
-                        <Share2 size={11} />
+                        <Share2 size={14} />
                         <span>Share</span>
                       </button>
                     </div>
@@ -696,7 +926,7 @@ export const ClassModule: React.FC<ClassModuleProps> = ({ lang, onNavigate }) =>
           })}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3.5 gap-y-7 pt-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-x-3.5 gap-y-7 pt-4">
           {OFFICIAL_SIX_CLASSES.map((cls) => {
             const clsStudents = getClassStudents(cls);
             const teacher = getClassTeacher(cls);

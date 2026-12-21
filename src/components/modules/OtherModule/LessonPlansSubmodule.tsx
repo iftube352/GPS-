@@ -23,6 +23,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { LessonPlanItem, LessonPlanStep } from '../../../types';
+import { useModuleBottomActions } from '../../common/GlobalBottomActionBar';
 import { StorageService } from '../../../services/storage';
 import {
   OFFICIAL_SIX_CLASSES,
@@ -41,7 +42,9 @@ import {
   LessonPlanImage007View,
   generateImage007PrintHtml,
 } from './LessonPlanImage007View';
-import { ViewModeToggle, useViewMode } from '../../common/ViewModeToggle';
+import { useViewMode } from '../../common/ViewModeToggle';
+import { DateFormatter } from '../../../utils/dateFormatter';
+import { FormattedDateInput } from '../../common/FormattedDateInput';
 
 interface SubmoduleProps {
   onBack: () => void;
@@ -52,7 +55,7 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
   const [plans, setPlans] = useState<LessonPlanItem[]>([]);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [listGridMode, setListGridMode] = useViewMode('lesson_plans', 'list');
+  const [listGridMode] = useViewMode('lesson_plans', 'list');
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -73,7 +76,7 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
   const [classId, setClassId] = useState('c-5');
   const [subject, setSubject] = useState('General Science');
   const [teacherName, setTeacherName] = useState('Muhammad Ismail (PSHT)');
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => DateFormatter.todayIso());
   const [duration, setDuration] = useState('40 Minutes');
   const [topic, setTopic] = useState('');
 
@@ -144,7 +147,7 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
     setClassId('c-5');
     setSubject('General Science');
     setTeacherName('Muhammad Ismail (PSHT)');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(DateFormatter.todayIso());
     setDuration('40 Minutes');
     setTopic('');
     setKnowledge('Identify key definitions, solar system bodies, and functions.');
@@ -184,7 +187,7 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
     setClassId(clsMeta.id);
     setSubject(plan.subject);
     setTeacherName(plan.teacherName || 'Muhammad Ismail (PSHT)');
-    setDate(plan.date || new Date().toISOString().split('T')[0]);
+    setDate(plan.date || DateFormatter.todayIso());
     setDuration(plan.duration || '40 Minutes');
     setTopic(plan.topic);
 
@@ -397,6 +400,52 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
     return matchesClass && matchesSearch;
   });
 
+  useModuleBottomActions(
+    'other_lesson_plans',
+    [
+      {
+        id: 'back',
+        label: 'Back',
+        labelUr: 'واپس',
+        icon: <ArrowLeft size={15} />,
+        variant: 'neutral',
+        onClick: onBack,
+      },
+      {
+        id: 'new_lesson_plan',
+        label: 'New Plan',
+        labelUr: 'نیا سبق',
+        icon: <Plus size={15} />,
+        variant: 'warning',
+        onClick: openAddModal,
+      },
+      {
+        id: 'view_cards_mode',
+        label: 'Cards',
+        labelUr: 'کارڈز',
+        icon: <Layout size={15} />,
+        variant: 'primary',
+        active: viewMode === 'cards',
+        onClick: () => setViewMode('cards'),
+      },
+      {
+        id: 'view_007_mode',
+        label: '007 Sheet',
+        labelUr: 'شیٹ',
+        icon: <Sparkles size={15} />,
+        variant: 'secondary',
+        active: viewMode === 'image007',
+        onClick: () => {
+          if (filteredPlans.length > 0 && !activePlanFor007) {
+            setActivePlanFor007(filteredPlans[0]);
+          }
+          setViewMode('image007');
+        },
+      },
+    ],
+    [viewMode, filteredPlans.length, lang]
+  );
+
   return (
     <div className="p-3.5 space-y-4 pb-12 animate-fade-in max-w-5xl mx-auto">
       {statusToast && (
@@ -405,14 +454,8 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
         </div>
       )}
       {/* Top School Header with "GPS Chambai Kohat" */}
-      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-cyan-800 text-white rounded-3xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
-          >
-            <ArrowLeft size={18} />
-          </button>
+      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-cyan-800 text-white rounded-3xl p-4 shadow-lg gps-module-header">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-full bg-white p-0.5 border-2 border-amber-400 shrink-0 overflow-hidden hidden xs:flex items-center justify-center">
             <img
               src="/assets/aistudio/20260903_200547_79893d25.png"
@@ -420,7 +463,7 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
               className="w-full h-full object-cover rounded-full"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] font-black uppercase tracking-wider bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full shadow-xs">
                 GPS Chambai Kohat
@@ -436,48 +479,6 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
               Elementary & Secondary Education KP • Image 007 Page Layout
             </p>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 self-end sm:self-center flex-wrap">
-          <ViewModeToggle mode={listGridMode} onChange={setListGridMode} dark />
-          {/* Toggle between Card List and Image 007 Preview */}
-          <div className="bg-white/15 p-1 rounded-2xl flex items-center gap-1 border border-white/20">
-            <button
-              onClick={() => setViewMode('cards')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 transition-all ${
-                viewMode === 'cards'
-                  ? 'bg-white text-emerald-900 shadow-sm'
-                  : 'text-white hover:bg-white/10'
-              }`}
-            >
-              <Layout size={13} />
-              <span>Cards List</span>
-            </button>
-            <button
-              onClick={() => {
-                if (filteredPlans.length > 0 && !activePlanFor007) {
-                  setActivePlanFor007(filteredPlans[0]);
-                }
-                setViewMode('image007');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 transition-all ${
-                viewMode === 'image007'
-                  ? 'bg-amber-400 text-slate-950 shadow-sm'
-                  : 'text-white hover:bg-white/10'
-              }`}
-            >
-              <Sparkles size={13} className="text-amber-300" />
-              <span>Image 007 Layout</span>
-            </button>
-          </div>
-
-          <button
-            onClick={openAddModal}
-            className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 shadow-md active:scale-95 transition-all"
-          >
-            <Plus size={15} />
-            <span>New Plan</span>
-          </button>
         </div>
       </div>
 
@@ -537,35 +538,43 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
               />
             </div>
 
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="gps-class-row">
               <button
                 onClick={() => setSelectedClassFilter('ALL')}
-                className={`px-3 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap ${
+                className={`min-h-[30px] px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer shrink-0 ${
                   selectedClassFilter === 'ALL'
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-700 border border-slate-200'
+                    ? 'bg-black text-white border-black'
+                    : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
                 }`}
               >
-                All Classes ({plans.length})
+                All ({plans.length})
               </button>
-              {OFFICIAL_SIX_CLASSES.map((cls) => (
-                <button
-                  key={cls.id}
-                  onClick={() => setSelectedClassFilter(cls.id)}
-                  style={
-                    selectedClassFilter === cls.id
-                      ? { backgroundColor: cls.hex, color: '#FFFFFF' }
-                      : undefined
-                  }
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap ${
-                    selectedClassFilter === cls.id
-                      ? 'shadow-xs'
-                      : 'bg-white text-slate-700 border border-slate-200'
-                  }`}
-                >
-                  {cls.displayName}
-                </button>
-              ))}
+              {OFFICIAL_SIX_CLASSES.map((cls) => {
+                const isYellow = cls.hex.toUpperCase() === '#FFC000';
+                return (
+                  <button
+                    key={cls.id}
+                    onClick={() => setSelectedClassFilter(cls.id)}
+                    data-preserve-dark-text={selectedClassFilter === cls.id && isYellow ? 'true' : undefined}
+                    style={
+                      selectedClassFilter === cls.id
+                        ? {
+                            backgroundColor: cls.hex,
+                            color: isYellow ? '#0F172A' : '#FFFFFF',
+                            borderColor: cls.hex,
+                          }
+                        : undefined
+                    }
+                    className={`min-h-[30px] px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer shrink-0 ${
+                      selectedClassFilter === cls.id
+                        ? 'shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {cls.shortCode}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -582,14 +591,14 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
                 >
                   {/* Card Top Strip with School Name & Class Badge */}
                   <div
-                    className="px-4 py-3 text-white flex flex-wrap items-center justify-between gap-2"
+                    className="px-4 py-3 text-white gps-module-header"
                     style={{ backgroundColor: clsColor }}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                         <BookOpen size={18} />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[10px] font-black uppercase tracking-wider bg-black/25 px-2 py-0.5 rounded-full">
                             GPS Chambai Kohat
@@ -598,72 +607,74 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
                           <span>•</span>
                           <span className="text-xs font-black">{plan.subject}</span>
                         </div>
-                        <h3 className="text-base font-black tracking-tight mt-0.5">
+                        <h3 className="text-base font-black tracking-tight mt-0.5 break-words">
                           Topic: {plan.topic}
                         </h3>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="gps-btn-toolbar w-full sm:w-auto">
                       {/* Image 007 Preview Button */}
                       <button
                         onClick={() => handlePreviewPlan007(plan)}
-                        className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow-xs active:scale-95 transition-all"
+                        className="gps-btn gps-btn-sm bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-300 shadow-xs"
                       >
-                        <Sparkles size={13} />
+                        <Sparkles size={14} />
                         <span>Preview 007</span>
                       </button>
 
                       <button
                         onClick={() => handlePrintImage007(plan)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white text-slate-900 text-[11px] font-black flex items-center gap-1 shadow-xs hover:bg-slate-100"
+                        className="gps-btn gps-btn-sm bg-white text-slate-900 border-white/80 hover:bg-slate-100 shadow-xs"
                         title="Print Preview in Image 007 Layout"
                       >
-                        <Eye size={12} />
+                        <Eye size={14} />
                         <span>Print Preview</span>
                       </button>
 
                       <button
                         onClick={() => handleDirectPrintPlan(plan)}
-                        className="px-2.5 py-1.5 rounded-xl bg-slate-900/70 hover:bg-slate-900 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                        className="gps-btn gps-btn-sm bg-slate-900/75 hover:bg-slate-900 text-white border-white/15 shadow-xs"
                         title="Direct Print in Image 007 Layout"
                       >
-                        <Printer size={12} />
+                        <Printer size={14} />
                         <span>Direct Print</span>
                       </button>
 
                       <button
                         onClick={() => handleSavePlanPdf(plan)}
-                        className="px-2.5 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-950 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                        className="gps-btn gps-btn-sm bg-emerald-950/70 hover:bg-emerald-950 text-white border-white/15 shadow-xs"
                         title="Save as PDF (Image 007 Layout)"
                       >
-                        <Download size={12} />
+                        <Download size={14} />
                         <span>PDF</span>
                       </button>
 
                       <button
                         onClick={() => handleSavePlanDoc(plan)}
-                        className="px-2.5 py-1.5 rounded-xl bg-sky-950/60 hover:bg-sky-950 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                        className="gps-btn gps-btn-sm bg-sky-950/70 hover:bg-sky-950 text-white border-white/15 shadow-xs"
                         title="Export Word Doc (Image 007 Layout)"
                       >
-                        <FileText size={12} />
+                        <FileText size={14} />
                         <span>DOC</span>
                       </button>
 
                       <button
                         onClick={() => handleSharePlan(plan)}
-                        className="p-1.5 rounded-xl bg-black/20 hover:bg-black/30 text-white"
+                        className="gps-btn-icon bg-black/20 hover:bg-black/30 text-white border-white/15"
                         title="Share Lesson Plan"
+                        aria-label="Share Lesson Plan"
                       >
-                        <Share2 size={14} />
+                        <Share2 size={16} />
                       </button>
 
                       <button
                         onClick={() => openEditModal(plan)}
-                        className="p-1.5 rounded-xl bg-black/20 hover:bg-black/30 text-white"
+                        className="gps-btn-icon bg-black/20 hover:bg-black/30 text-white border-white/15"
                         title="Edit Lesson Plan"
+                        aria-label="Edit Lesson Plan"
                       >
-                        <Edit3 size={14} />
+                        <Edit3 size={16} />
                       </button>
 
                       <button
@@ -673,10 +684,11 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
                             refresh();
                           }
                         }}
-                        className="p-1.5 rounded-xl bg-black/20 hover:bg-rose-600 text-white"
+                        className="gps-btn-icon bg-black/20 hover:bg-rose-600 text-white border-white/15"
                         title="Delete Lesson Plan"
+                        aria-label="Delete Lesson Plan"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={16} />
                       </button>
                     </div>
                   </div>
@@ -694,7 +706,7 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
                       </div>
                       <div className="flex items-center gap-1">
                         <Calendar size={13} className="text-emerald-700" />
-                        <span>Date: {plan.date || plan.week}</span>
+                        <span>Date: {DateFormatter.format(plan.date || plan.week, plan.date || plan.week)}</span>
                       </div>
                     </div>
                   </div>
@@ -769,8 +781,8 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
             onSubmit={handleSave}
             className="bg-white w-full max-w-2xl rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-3.5 max-h-[92vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-              <div>
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <div className="min-w-0">
                 <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">
                   GPS Chambai Kohat • Image 007 Layout Editor
                 </span>
@@ -781,14 +793,15 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+                className="gps-btn-icon bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
             </div>
 
             {/* Form Section Tabs */}
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-100 p-1.5 rounded-2xl">
               {[
                 { id: 'general', label: '1. General Info & Aids' },
                 { id: 'objectives', label: '2. Objectives & Intro' },
@@ -799,10 +812,10 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
                   key={tab.id}
                   type="button"
                   onClick={() => setFormTab(tab.id as any)}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-black transition-all ${
+                  className={`gps-btn gps-btn-sm gps-btn-full border-transparent ${
                     formTab === tab.id
                       ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      : 'bg-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {tab.label}
@@ -867,11 +880,11 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
                     <label className="block font-black text-slate-700 mb-1">
                       Date
                     </label>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold"
+                      onChange={(val) => setDate(val)}
+                      aria-label="Lesson Plan Date"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold bg-white"
                     />
                   </div>
                   <div>
@@ -1195,17 +1208,17 @@ export const LessonPlansSubmodule: React.FC<SubmoduleProps> = ({ onBack, lang })
               </div>
             )}
 
-            <div className="flex gap-2 pt-2 border-t border-slate-200">
+            <div className="gps-btn-row pt-2 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition-colors"
+                className="gps-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md transition-all"
+                className="gps-btn bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-md"
               >
                 Save Lesson Plan
               </button>

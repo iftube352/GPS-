@@ -1,0 +1,59 @@
+==============================================================================
+GPS CHAMBAI KOHAT — VERSION 1.1.1 (versionCode 22) AUTOMATED QA TEST REPORT
+Timestamp: 2026-11-28T10:26:08.614Z
+==============================================================================
+
+[Module 01 — File Import]
+  [PASS] Accepts valid .TTF (JameelNooriNastaleeq.ttf)
+  [PASS] Accepts valid .PDF (Admission_Form.pdf)
+  [PASS] Accepts valid .TXT (School_Notice.txt)
+  [PASS] Accepts valid .JPG (Student_Photo.jpg)
+  [PASS] Accepts valid .JPEG (Campus_View.jpeg)
+  [PASS] Accepts valid .PNG (School_Crest.png)
+  [PASS] Accepts valid .DOCX (Lesson_Plan.docx)
+  [PASS] Accepts valid .XLSX (PTC_Register.xlsx)
+  [PASS] Accepts valid .MP4 (Morning_Assembly.mp4)
+  [PASS] Accepts valid .MP3 (National_Anthem.mp3)
+  [PASS] Rejects unsupported executable/script extensions (.exe, .sh)
+  [PASS] Rejects corrupted / spoofed magic bytes (.pdf, .png, .ttf, binary .txt)
+  [PASS] Rejects empty (0-byte) files cleanly
+  [PASS] Rejects oversized font (>25 MB) and general (>100 MB) files
+  [PASS] Handles duplicate filenames safely without silent overwrite
+  [PASS] Honors cancellation via AbortController immediately
+
+[Module 02 — File Export]
+  [PASS] Single-file export writes exact bytes, verifies SHA-256, keeps source intact
+  [PASS] Duplicate destination file supports Rename, Replace, and Cancel
+  [PASS] Multi-file batch export reports progress and verifies all files
+
+[Module 03 — Global Bottom Action Bar]
+  [PASS] App.tsx mounts GlobalBottomActionBar above intact 5-button BottomNav
+  [PASS] All major modules register actions via useModuleBottomActions
+
+[Module 04 — Single Delete + Linked Tx]
+  [PASS] Moves single Student Distribution & linked ledger tx together to Recycle Bin
+
+[Module 04 — Global Move All To Recycle Bin]
+  [PASS] Atomically moves all 7 PTC stores to Recycle Bin & leaves unrelated school data intact
+
+[Module 04 — FY & Category Scoping]
+  [PASS] Financial Year filter preserves other FY records
+
+[Module 05 — Restore Batch & Balance Recalculation]
+  [PASS] Restoring deletion batch restores all 12 records & exact active balances
+
+[Module 05 — Restore Conflict Detection & Strategies]
+  [PASS] Detects duplicate ID conflicts and supports skip / keep_both / replace_active
+
+[Module 05 — Permanent Delete & Empty Recycle Bin]
+  [PASS] Permanently deletes selected items & empties Recycle Bin while preserving Audit Log
+
+[Module 06 — Legacy v1.1.0 Migration]
+  [PASS] Migrates legacy gps_chambai_ptc_archived_v1 idempotently into v2 Recycle Bin
+
+[Module 04 & 05 — PTC UI Contract]
+  [PASS] PtcFundModule replaces Reset with Recycle Bin and uses exact confirmation text
+
+------------------------------------------------------------------------------
+TOTAL: 29 | PASSED: 29 | FAILED: 0
+==============================================================================

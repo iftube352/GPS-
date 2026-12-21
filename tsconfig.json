@@ -25,5 +25,12 @@
     "strictNullChecks": false,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "exclude": [
+    "dist",
+    "node_modules",
+    "GPS_CHAMBAI_FINAL",
+    "GPS_CHAMBAI_COMPLETE_ARCHIVE",
+    "Final Build",
+    "android_project"
+  ]
 }

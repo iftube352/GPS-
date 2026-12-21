@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
-  ZoomIn,
-  ZoomOut,
   Download,
   BookOpen,
-  ChevronLeft,
-  ChevronRight,
   Printer,
+  FileText,
+  Loader2,
 } from 'lucide-react';
 import { BookguideItem } from '../../types';
 import { printHtmlDocument, saveFileToGpsChambaiFolder } from '../../services/printAndFileService';
+import { StorageFolderService } from '../../services/storageFolderService';
+import { StorageService } from '../../services/storage';
+import { PdfCanvasViewer } from '../common/PdfCanvasViewer';
+import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
+import { getFileExtension } from '../../services/universalFileService';
+import { useOverlayBackHandler } from '../../services/navigationGuardService';
 
 interface PdfViewerModalProps {
   item: BookguideItem;
@@ -18,237 +22,257 @@ interface PdfViewerModalProps {
 }
 
 export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({ item, onClose }) => {
-  const [zoom, setZoom] = useState(100);
-  const [page, setPage] = useState(1);
+  const [resolvedDataUrl, setResolvedDataUrl] = useState<string>(
+    () => item.fileUrl || item.pdfDataUrl || ''
+  );
+  const [isLoadingFile, setIsLoadingFile] = useState<boolean>(
+    () => !item.fileUrl && !item.pdfDataUrl && Boolean(item.storageFileId)
+  );
+  const [detectedPages, setDetectedPages] = useState<number>(item.pages || 1);
 
-  const isCustomFile = Boolean(item.fileUrl && item.fileUrl.length > 5);
-  const totalPages = item.pages || 24;
-
-  const handlePrintPdfBook = () => {
-    if (isCustomFile && item.fileUrl?.startsWith('data:application/pdf')) {
-      // Open print preview with embedded PDF and summary header
-      printHtmlDocument(
-        `${item.title} - ${item.className}`,
-        `
-          <div class="badge">${item.type === 'book' ? 'OFFICIAL TEXTBOOK' : 'TEACHER GUIDE'} • ${item.className}</div>
-          <h2 style="font-size:18px;font-weight:900;margin:8px 0;">${item.title}</h2>
-          <p style="font-size:12px;margin-bottom:14px;">
-            <strong>Subject:</strong> ${item.subject} &nbsp;|&nbsp;
-            <strong>Class:</strong> ${item.className} &nbsp;|&nbsp;
-            <strong>Pages:</strong> ${totalPages} &nbsp;|&nbsp;
-            <strong>Size:</strong> ${item.fileSize}
-          </p>
-          <div style="border:2px solid #065f46;border-radius:12px;padding:16px;background:#f8fafc;">
-            <p style="font-size:13px;line-height:1.7;">
-              ${item.description || 'Official Khyber Pakhtunkhwa Textbook Board curriculum document for Government Primary School Chambai Kohat.'}
-            </p>
-          </div>
-        `
-      );
+  useEffect(() => {
+    let active = true;
+    setDetectedPages(item.pages || 1);
+    const direct = item.fileUrl || item.pdfDataUrl || '';
+    if (direct && direct.length > 5) {
+      setResolvedDataUrl(direct);
+      setIsLoadingFile(false);
       return;
     }
+    if (item.storageFileId) {
+      setIsLoadingFile(true);
+      StorageFolderService.getFileDataUrl(item.storageFileId)
+        .then((loaded) => {
+          if (!active) return;
+          if (loaded) setResolvedDataUrl(loaded);
+        })
+        .finally(() => {
+          if (active) setIsLoadingFile(false);
+        });
+    } else {
+      setIsLoadingFile(false);
+    }
+    return () => {
+      active = false;
+    };
+  }, [item]);
 
+  const lowerFileName = (item.pdfFileName || item.title || '').toLowerCase();
+  const ext = getFileExtension(item.pdfFileName || item.title || '');
+  const isPdfFile =
+    resolvedDataUrl.startsWith('data:application/pdf') ||
+    resolvedDataUrl.startsWith('data:application/x-pdf') ||
+    item.mimeType === 'application/pdf' ||
+    lowerFileName.endsWith('.pdf') ||
+    ext === 'pdf';
+  const hasUploadedData = Boolean(resolvedDataUrl && resolvedDataUrl.length > 5);
+  const delegatingToDocumentPreview = !isLoadingFile && hasUploadedData && !isPdfFile;
+  useOverlayBackHandler(!delegatingToDocumentPreview, onClose, 'pdf_viewer');
+
+  // For uploaded non-PDF files (DOCX, DOC, RTF, XLSX, CSV, TXT, Images, Audio, Video),
+  // delegate to our full offline DocumentPreviewModal so every format opens seamlessly inside the app.
+  if (delegatingToDocumentPreview) {
+    return (
+      <DocumentPreviewModal
+        file={{
+          id: item.id,
+          title: item.title,
+          fileName: item.pdfFileName || item.title,
+          mimeType: item.mimeType,
+          sizeLabel: item.fileSize,
+          dataUrl: resolvedDataUrl,
+          storageFileId: item.storageFileId,
+          category: item.type === 'guide' ? 'Teacher Guide' : 'Textbook',
+          date: item.uploadedAt || item.dateAdded,
+          remarks: item.description,
+          sourceModule: 'Books & Guides',
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+
+  const handlePagesLoaded = (numPages: number) => {
+    setDetectedPages(numPages);
+    if (numPages > 0 && item.pages !== numPages) {
+      try {
+        StorageService.saveBook({
+          ...item,
+          pages: numPages,
+        });
+      } catch {
+        // ignore persistence warning
+      }
+    }
+  };
+
+  const handlePrintPdfBook = () => {
     printHtmlDocument(
-      `${item.title} (${item.className})`,
+      `${item.title} (${item.className || ''})`,
       `
-        <div class="badge">${item.type === 'book' ? 'KP TEXTBOOK BOARD PESHAWAR' : 'TEACHER LESSON GUIDE'}</div>
+        <div class="badge">${item.type === 'guide' ? 'TEACHER GUIDE' : 'TEXTBOOK'} • ${item.className || '-'}</div>
         <h2 style="font-size:20px;font-weight:900;margin:6px 0;">${item.title}</h2>
         <table>
           <tbody>
-            <tr><th>Book / Guide Title</th><td><strong>${item.title}</strong></td></tr>
-            <tr><th>Class</th><td>${item.className}</td></tr>
-            <tr><th>Subject</th><td>${item.subject}</td></tr>
-            <tr><th>Total Pages</th><td>${totalPages} Pages (Currently viewing Page ${page})</td></tr>
-            <tr><th>File Size</th><td>${item.fileSize}</td></tr>
+            <tr><th>Name</th><td><strong>${item.title}</strong></td></tr>
+            <tr><th>Class</th><td>${item.className || '-'}</td></tr>
+            ${item.subject ? `<tr><th>Subject</th><td>${item.subject}</td></tr>` : ''}
+            ${item.language ? `<tr><th>Language</th><td>${item.language}</td></tr>` : ''}
+            <tr><th>Pages</th><td>${detectedPages}</td></tr>
+            <tr><th>File Name</th><td>${item.pdfFileName || '-'}</td></tr>
+            <tr><th>File Size</th><td>${item.fileSize || '-'}</td></tr>
+            ${item.description ? `<tr><th>Description</th><td>${item.description}</td></tr>` : ''}
           </tbody>
         </table>
-        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:18px;margin-top:12px;">
-          <h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Chapter ${page}: Curriculum Lesson & Exercises</h3>
-          <p style="font-size:13px;line-height:1.7;">
-            ${item.description || `Core learning competencies and classroom exercises for ${item.subject} (${item.className}) prescribed by Directorate of Curriculum & Teacher Education (DCTE) Abbottabad and KP Textbook Board Peshawar.`}
-          </p>
-        </div>
       `
     );
   };
 
   const handleDownloadBook = () => {
-    const safeName = `${item.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-    if (isCustomFile && item.fileUrl) {
-      saveFileToGpsChambaiFolder(safeName, item.fileUrl);
-    } else {
-      // Save printable summary into GPS Chambai folder
+    const safeBase = item.title.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Book';
+    const fileName = item.pdfFileName || `${safeBase}.pdf`;
+    if (hasUploadedData) {
       saveFileToGpsChambaiFolder(
-        `${item.title.replace(/[^a-zA-Z0-9_-]/g, '_')}_Summary.txt`,
-        `GPS CHAMBAI KOHAT - OFFICIAL BOOK RECORD\nTitle: ${item.title}\nClass: ${item.className}\nSubject: ${item.subject}\nPages: ${totalPages}\nDescription: ${item.description || 'Official KP Curriculum Book'}`,
-        'text/plain;charset=utf-8'
+        fileName,
+        resolvedDataUrl,
+        item.mimeType || 'application/pdf',
+        item.type === 'guide' ? 'GPS Chambai Kohat/Guides' : 'GPS Chambai Kohat/Books',
+        'Books & Guides'
+      );
+    } else {
+      saveFileToGpsChambaiFolder(
+        `${safeBase}.txt`,
+        [
+          'GPS CHAMBAI KOHAT',
+          `Name: ${item.title}`,
+          `Class: ${item.className || '-'}`,
+          item.subject ? `Subject: ${item.subject}` : '',
+          item.language ? `Language: ${item.language}` : '',
+          item.description ? `Description: ${item.description}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        'text/plain;charset=utf-8',
+        item.type === 'guide' ? 'GPS Chambai Kohat/Guides' : 'GPS Chambai Kohat/Books',
+        'Books & Guides'
       );
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/95 backdrop-blur-md animate-fade-in text-white">
+    <div
+      data-testid="books-pdf-reader-modal"
+      className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-white animate-fade-in"
+    >
       {/* Top Action Bar */}
-      <div className="flex items-center justify-between px-4 py-3 bg-slate-950 border-b border-slate-800">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between px-3.5 sm:px-4 py-3 bg-slate-950 border-b border-slate-800 gap-2 shrink-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs shrink-0"
+            className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-sm"
             style={{ backgroundColor: item.coverColor || '#059669' }}
           >
-            PDF
+            {item.type === 'guide' ? 'GD' : 'BK'}
           </div>
           <div className="min-w-0">
-            <h3 className="font-bold text-sm truncate leading-tight">{item.title}</h3>
-            <p className="text-[10px] text-slate-400">
-              {item.className} • {item.subject} • {item.fileSize}
+            <h3 className="font-black text-sm truncate leading-tight">{item.title}</h3>
+            <p className="text-[11px] text-slate-400 truncate">
+              {item.className || item.classId}
+              {item.subject && item.subject !== item.title ? ` · ${item.subject}` : ''}
+              {item.language ? ` · ${item.language}` : ''}
+              {detectedPages > 0 ? ` · ${detectedPages} page${detectedPages === 1 ? '' : 's'}` : ''}
+              {item.fileSize ? ` · ${item.fileSize}` : ''}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="gps-btn-toolbar shrink-0">
           <button
+            type="button"
             onClick={handlePrintPdfBook}
-            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-white text-xs font-black flex items-center gap-1 transition-colors"
-            title="Print Book / PDF"
+            className="gps-btn gps-btn-sm bg-slate-800 hover:bg-slate-700 text-white border-slate-700"
+            title="Print Details"
           >
             <Printer size={14} />
-            <span className="hidden xs:inline">Print</span>
+            <span>Print</span>
           </button>
           <button
+            type="button"
             onClick={handleDownloadBook}
-            className="p-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-slate-200 transition-colors"
-            title="Save to GPS Chambai folder"
+            className="gps-btn gps-btn-sm bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600"
+            aria-label="Download to Phone Storage"
+            title="Download to Phone Storage"
           >
-            <Download size={16} />
+            <Download size={14} />
+            <span>Download</span>
           </button>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white rounded-xl transition-colors"
+            className="gps-btn-icon bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+            aria-label="Close Preview"
+            title="Close"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
       </div>
 
-      {/* Controls Sub-bar */}
-      {!isCustomFile && (
-        <div className="flex items-center justify-between px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              className="p-1.5 rounded-lg bg-slate-800 disabled:opacity-40 hover:bg-slate-700"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <span className="font-semibold text-slate-300">
-              Page <strong className="text-white">{page}</strong> of {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="p-1.5 rounded-lg bg-slate-800 disabled:opacity-40 hover:bg-slate-700"
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setZoom((z) => Math.max(60, z - 20))}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
-            >
-              <ZoomOut size={14} />
-            </button>
-            <span className="font-mono w-11 text-center text-[11px]">{zoom}%</span>
-            <button
-              onClick={() => setZoom((z) => Math.min(180, z + 20))}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
-            >
-              <ZoomIn size={14} />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Main Content Area */}
-      <div className="flex-1 overflow-auto p-4 flex items-start justify-center">
-        {isCustomFile ? (
-          <iframe
-            src={item.fileUrl}
+      <div className="flex-1 min-h-0 flex flex-col">
+        {isLoadingFile ? (
+          <div className="my-auto flex flex-col items-center gap-3 text-slate-300">
+            <Loader2 size={32} className="animate-spin text-emerald-400" />
+            <span className="text-xs font-bold">Loading document preview...</span>
+          </div>
+        ) : hasUploadedData && isPdfFile ? (
+          <PdfCanvasViewer
+            sourceDataUrlOrUrl={resolvedDataUrl}
             title={item.title}
-            className="w-full h-full bg-white rounded-2xl shadow-2xl border border-slate-700"
+            initialMode="flip"
+            onNumPagesLoaded={handlePagesLoaded}
           />
         ) : (
-          <div
-            style={{ width: `${Math.min(100, zoom)}%`, transformOrigin: 'top center' }}
-            className="bg-white text-slate-800 rounded-2xl shadow-2xl p-6 max-w-xl w-full transition-all duration-200 border border-slate-200 space-y-5"
-          >
-            {/* Simulated Textbook Page Header */}
-            <div className="border-b-2 border-emerald-700 pb-4 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-                  KP Textbook Board Peshawar
-                </span>
-                <h2 className="text-xl font-black text-slate-900 mt-1">{item.title}</h2>
-                <p className="text-xs text-slate-500 font-medium">
-                  {item.className} • Subject: {item.subject}
-                </p>
-              </div>
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-md"
-                style={{ backgroundColor: item.coverColor || '#059669' }}
-              >
-                <BookOpen size={24} />
-              </div>
-            </div>
-
-            {/* Simulated Chapter Content */}
-            <div className="space-y-3 text-xs leading-relaxed text-slate-600">
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80">
-                <h4 className="font-bold text-slate-800 text-sm mb-1">
-                  Chapter {page}: Core Learning Objectives
-                </h4>
-                <p>
-                  {item.description ||
-                    'Official curriculum module designed for Government Primary Schools in Khyber Pakhtunkhwa.'}
-                </p>
-              </div>
-
-              <p>
-                <strong>1. Overview & Key Concepts (صفحہ نمبر {page}):</strong> Students in{' '}
-                <span className="font-semibold text-slate-800">{item.className}</span> will explore
-                foundational skills in{' '}
-                <span className="font-semibold text-slate-800">{item.subject}</span> through
-                structured classroom activities, reading exercises, and formative assessments.
-              </p>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-2">
-                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/60">
-                  <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
-                    Teacher Activity
-                  </span>
-                  <p className="text-[11px] text-emerald-950 mt-0.5">
-                    Interactive board demonstration & group reading session (20 mins).
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex items-start justify-center">
+            <div className="w-full max-w-2xl bg-white text-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 border border-slate-200 space-y-5">
+              <div className="border-b-2 border-emerald-700 pb-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                    {item.type === 'guide' ? 'Teacher Guide' : 'Textbook'} • {item.className || '-'}
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 mt-0.5">
+                    {item.title}
+                  </h2>
+                  <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                    {[item.subject, item.language, item.uploadedAt || item.dateAdded]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </p>
                 </div>
-                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/60">
-                  <span className="text-[10px] font-extrabold uppercase text-amber-800 block">
-                    Student Assessment
-                  </span>
-                  <p className="text-[11px] text-amber-950 mt-0.5">
-                    Oral questioning & notebook writing practice (15 mins).
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-md shrink-0"
+                  style={{ backgroundColor: item.coverColor || '#059669' }}
+                >
+                  <BookOpen size={24} />
+                </div>
+              </div>
+
+              <div className="space-y-3 text-xs leading-relaxed text-slate-700">
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1.5">
+                  <div className="font-black text-slate-900 flex items-center gap-1.5">
+                    <FileText size={14} className="text-emerald-700" />
+                    <span>Book Overview</span>
+                  </div>
+                  <p>
+                    {item.description ||
+                      `Study material for ${item.className || 'Primary Class'} — ${item.title}. Upload a PDF, Word, Excel, RTF, TXT, or Image file on this entry to read it offline inside the built-in viewer.`}
                   </p>
                 </div>
               </div>
-            </div>
 
-            {/* Footer */}
-            <div className="pt-6 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400 font-semibold">
-              <span>Govt. Primary School Chambai Kohat</span>
-              <span>
-                Page {page} of {totalPages}
-              </span>
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-semibold">
+                <span>Govt. Primary School Chambai Kohat</span>
+                <span>{detectedPages} page{detectedPages === 1 ? '' : 's'}</span>
+              </div>
             </div>
           </div>
         )}

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { WhatsAppSettings, WhatsAppParentEntry, WhatsAppNotificationLog } from '../../../types';
 import { StorageService } from '../../../services/storage';
+import { DateFormatter } from '../../../utils/dateFormatter';
 
 export const WhatsAppSettingsSection: React.FC = () => {
   const [settings, setSettings] = useState<WhatsAppSettings>(() => StorageService.getWhatsAppSettings());
@@ -75,13 +76,13 @@ export const WhatsAppSettingsSection: React.FC = () => {
   const handleSendTest = (parent: WhatsAppParentEntry) => {
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const dateStr = now.toISOString().split('T')[0];
+    const dateStr = DateFormatter.todayIso();
 
     const msg = settings.templates.studentIn
       .replace('{studentName}', parent.studentName)
       .replace('{className}', parent.className)
       .replace('{schoolName}', 'Govt Primary School Chambai Kohat')
-      .replace('{date}', dateStr)
+      .replace('{date}', DateFormatter.format(dateStr))
       .replace('{time}', timeStr);
 
     // Record notification
@@ -371,7 +372,7 @@ export const WhatsAppSettingsSection: React.FC = () => {
                         {log.type} Attendance
                       </span>
                       <span className="font-black text-slate-900">{log.studentName} ({log.className})</span>
-                      <span className="text-[10px] text-slate-400">· {log.time} ({log.date})</span>
+                      <span className="text-[10px] text-slate-400">· {log.time} ({DateFormatter.format(log.date)})</span>
                     </div>
                     <p className="text-[11px] text-slate-600 truncate">{log.message}</p>
                   </div>

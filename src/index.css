@@ -1,37 +1,206 @@
 @import "tailwindcss";
-
-@font-face {
-  font-family: 'Jameel Noori Nastaleeq';
-  src: local('Jameel Noori Nastaleeq'),
-       local('Jameel Noori Nastaleeq Regular'),
-       url('https://cdn.jsdelivr.net/gh/alif-type/jameel-noori-nastaleeq@master/JameelNooriNastaleeq.ttf') format('truetype'),
-       url('https://fonts.gstatic.com/s/notonastaliqurdu/v20/LhWNMUPbN-oZdNFcBy1-DJYsEoTq5pudQ9L940pGPkB3Qt_DK2w.woff2') format('woff2');
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="night"], [data-theme="night"] *));
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', system-ui, -apple-system, sans-serif;
-    --font-urdu: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Noto Sans Arabic', serif;
-    --font-arabic: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Noto Sans Arabic', sans-serif;
+    /* Local system fallback stacks — zero external internet font URLs */
+    --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-urdu: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Urdu Typesetting', 'Segoe UI', Tahoma, serif;
+    --font-arabic: 'Amiri', 'Noto Naskh Arabic', 'Scheherazade New', 'Traditional Arabic', 'Jameel Noori Nastaleeq', Tahoma, serif;
+
+    --font-pashto: 'Noto Naskh Arabic', 'Amiri', 'Lateef', 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Segoe UI', Tahoma, serif;
+
+    /* Primary Dynamic Font Custom Properties (managed by FontManager & TypographyProvider) */
+    --app-font-family: var(--font-sans);
+    --english-font-family: var(--app-font-family);
+    --urdu-font-family: var(--font-urdu);
+    --pashto-font-family: var(--font-pashto);
+    --arabic-font-family: var(--font-arabic);
+    --heading-font-family: var(--app-font-family);
+    --body-font-family: var(--english-font-family);
+    --button-font-family: var(--app-font-family);
+    --nav-font-family: var(--app-font-family);
+    --table-font-family: var(--body-font-family);
+    --urdu-line-height: 2.15;
+    --pashto-line-height: 2.05;
+    --arabic-line-height: 2.0;
+
+    /* Scoped Dynamic Font Custom Properties */
+    --app-font-app: var(--app-font-family);
+    --app-font-english: var(--english-font-family);
+    --app-font-urdu: var(--urdu-font-family);
+    --app-font-pashto: var(--pashto-font-family);
+    --app-font-arabic: var(--arabic-font-family);
+    --app-font-menu: var(--button-font-family);
+    --app-font-doc-preview: var(--body-font-family);
+    --app-font-certificate: var(--body-font-family);
+
+    /* GLOBAL DAY/NIGHT THEME DESIGN TOKENS (Prompt 06) */
+    --theme-bg: #f4f5f8;
+    --theme-surface: #ffffff;
+    --theme-surface-elevated: #f8fafc;
+    --theme-surface-muted: #f1f5f9;
+    --theme-border: #e2e8f0;
+    --theme-border-strong: #cbd5e1;
+    --theme-text: #0f172a;
+    --theme-text-secondary: #334155;
+    --theme-text-muted: #64748b;
+    --theme-input-bg: #ffffff;
+    --theme-input-border: #cbd5e1;
+    --theme-nav-bg: #ffffff;
+    --theme-nav-border: #dcd6f0;
+    --theme-header-from: #046c4e;
+    --theme-header-to: #057a55;
+
+    /* GLOBAL BUTTON DESIGN SYSTEM TOKENS (Prompt 04 — Standardized Application-Wide) */
+    --btn-height: 40px;
+    --btn-height-sm: 36px;
+    --btn-height-lg: 44px;
+    --btn-radius: 12px;
+    --btn-border-width: 1px;
+    --btn-px: 14px;
+    --btn-py: 8px;
+    --btn-font-size: 12px;
+    --btn-gap: 6px;
+    --btn-grid-gap: 8px;
+    --btn-icon-size: 40px;
+    --btn-icon-glyph: 16px;
   }
 
+  html.dark,
+  html[data-theme="night"] {
+    --theme-bg: #0b1120;
+    --theme-surface: #111827;
+    --theme-surface-elevated: #1e293b;
+    --theme-surface-muted: #172033;
+    --theme-border: #273449;
+    --theme-border-strong: #334155;
+    --theme-text: #f1f5f9;
+    --theme-text-secondary: #cbd5e1;
+    --theme-text-muted: #94a3b8;
+    --theme-input-bg: #0f172a;
+    --theme-input-border: #334155;
+    --theme-nav-bg: #0f172a;
+    --theme-nav-border: #1e293b;
+    --theme-header-from: #090d16;
+    --theme-header-to: #0f172a;
+  }
+
+  html,
   body {
-    font-family: var(--font-sans);
+    font-family: var(--english-font-family, var(--app-font-family, var(--font-sans)));
     font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
     font-variant-ligatures: common-ligatures contextual;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--heading-font-family, var(--app-font-family, var(--font-sans)));
+  }
+
+  p,
+  li,
+  dt,
+  dd,
+  label,
+  [role="dialog"],
+  input,
+  textarea,
+  select,
+  option {
+    font-family: var(--body-font-family, var(--english-font-family, var(--app-font-family, var(--font-sans))));
+  }
+
+  table,
+  th,
+  td {
+    font-family: var(--table-font-family, var(--body-font-family, var(--app-font-family, var(--font-sans))));
+  }
+
+  button,
+  .gps-btn,
+  .gps-btn-icon {
+    font-family: var(--button-font-family, var(--app-font-menu, var(--app-font-family, var(--font-sans))));
+  }
+
+  nav,
+  header,
+  aside,
+  [role="toolbar"] {
+    font-family: var(--nav-font-family, var(--app-font-menu, var(--app-font-family, var(--font-sans))));
+  }
+
+  /* Preserve monospace code, mathematical notation, and specialized icon elements */
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  }
+
+  math,
+  .math {
+    font-family: Cambria Math, STIX Two Math, serif !important;
+  }
+
+  svg,
+  svg * {
+    font-style: normal;
+    text-decoration: none;
+  }
+
+  [dir="ltr"],
+  :lang(en) {
+    direction: ltr;
+    font-family: var(--english-font-family, var(--app-font-english, var(--app-font-family, var(--font-sans))));
   }
 
   [dir="rtl"],
   :lang(ur),
   .urdu-text,
   .font-urdu {
-    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif !important;
-    line-height: 2.15;
+    font-family: var(--urdu-font-family, var(--app-font-urdu, var(--font-urdu)));
+    direction: rtl;
+    unicode-bidi: plaintext;
+    line-height: var(--urdu-line-height, 2.15);
     letter-spacing: 0px !important;
     word-spacing: 2px;
+    font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
+    font-variant-ligatures: common-ligatures contextual;
+    text-rendering: optimizeLegibility;
+  }
+
+  :lang(ps),
+  .pashto-text,
+  .font-pashto,
+  [data-lang="ps"] {
+    font-family: var(--pashto-font-family, var(--app-font-pashto, var(--font-pashto)));
+    direction: rtl;
+    unicode-bidi: plaintext;
+    line-height: var(--pashto-line-height, 2.05);
+    letter-spacing: 0px !important;
+    word-spacing: 2px;
+    font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
+    font-variant-ligatures: common-ligatures contextual;
+    text-rendering: optimizeLegibility;
+  }
+
+  :lang(ar),
+  .arabic-text,
+  .font-arabic,
+  [data-lang="ar"] {
+    font-family: var(--arabic-font-family, var(--app-font-arabic, var(--font-arabic)));
+    direction: rtl;
+    unicode-bidi: plaintext;
+    line-height: var(--arabic-line-height, 2.0);
+    letter-spacing: 0px !important;
+    word-spacing: 1px;
     font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
     font-variant-ligatures: common-ligatures contextual;
     text-rendering: optimizeLegibility;
@@ -40,9 +209,563 @@
   input[dir="rtl"],
   textarea[dir="rtl"],
   select[dir="rtl"] {
-    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif !important;
-    line-height: 2.0;
+    font-family: var(--urdu-font-family, var(--app-font-urdu, var(--font-urdu)));
+    direction: rtl;
+    line-height: var(--urdu-line-height, 2.0);
     letter-spacing: 0px !important;
+    font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
+    font-variant-ligatures: common-ligatures contextual;
+  }
+
+  input[lang="ps"],
+  textarea[lang="ps"],
+  select[lang="ps"] {
+    font-family: var(--pashto-font-family, var(--app-font-pashto, var(--font-pashto)));
+    direction: rtl;
+    line-height: var(--pashto-line-height, 2.0);
+    letter-spacing: 0px !important;
+    font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
+    font-variant-ligatures: common-ligatures contextual;
+  }
+
+  input[lang="ar"],
+  textarea[lang="ar"],
+  select[lang="ar"] {
+    font-family: var(--arabic-font-family, var(--app-font-arabic, var(--font-arabic)));
+    direction: rtl;
+    line-height: var(--arabic-line-height, 2.0);
+    letter-spacing: 0px !important;
+    font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1;
+    font-variant-ligatures: common-ligatures contextual;
+  }
+
+  /* Global Typography Style Overrides (activated only when user customizes a slot in Font Manager) */
+  html[data-has-global-default-style="true"] body {
+    font-size: var(--app-font-size, inherit);
+    font-weight: var(--app-font-weight, inherit);
+    font-style: var(--app-font-style, normal);
+    letter-spacing: var(--app-letter-spacing, normal);
+    line-height: var(--app-line-height, inherit);
+  }
+
+  html[data-has-global-english-style="true"] :is(:lang(en), [data-lang="en"]) {
+    font-size: var(--english-font-size, inherit);
+    font-weight: var(--english-font-weight, inherit);
+    font-style: var(--english-font-style, normal);
+    line-height: var(--english-line-height, inherit);
+  }
+
+  html[data-has-global-urdu-style="true"] :is(:lang(ur), .urdu-text, .font-urdu, [data-lang="ur"]) {
+    font-size: var(--urdu-font-size, inherit);
+    font-weight: var(--urdu-font-weight, inherit);
+    font-style: var(--urdu-font-style, normal);
+    line-height: var(--urdu-line-height, 2.15);
+  }
+
+  html[data-has-global-pashto-style="true"] :is(:lang(ps), .pashto-text, .font-pashto, [data-lang="ps"]) {
+    font-size: var(--pashto-font-size, inherit);
+    font-weight: var(--pashto-font-weight, inherit);
+    font-style: var(--pashto-font-style, normal);
+    line-height: var(--pashto-line-height, 2.05);
+  }
+
+  html[data-has-global-arabic-style="true"] :is(:lang(ar), .arabic-text, .font-arabic, [data-lang="ar"]) {
+    font-size: var(--arabic-font-size, inherit);
+    font-weight: var(--arabic-font-weight, inherit);
+    font-style: var(--arabic-font-style, normal);
+    line-height: var(--arabic-line-height, 2.0);
+  }
+
+  html[data-has-global-heading-style="true"] :is(h1, h2, h3, h4, h5, h6) {
+    font-size: var(--heading-font-size, inherit);
+    font-weight: var(--heading-font-weight, inherit);
+    font-style: var(--heading-font-style, normal);
+    text-decoration: var(--heading-text-decoration, none);
+    letter-spacing: var(--heading-letter-spacing, normal);
+    line-height: var(--heading-line-height, inherit);
+    text-align: var(--heading-text-align, inherit);
+    color: var(--heading-text-color, inherit);
+  }
+
+  html[data-has-global-body-style="true"] :is(p, li, dd, dt) {
+    font-size: var(--body-font-size, inherit);
+    font-weight: var(--body-font-weight, inherit);
+    font-style: var(--body-font-style, normal);
+    text-decoration: var(--body-text-decoration, none);
+    letter-spacing: var(--body-letter-spacing, normal);
+    line-height: var(--body-line-height, inherit);
+    text-align: var(--body-text-align, inherit);
+    color: var(--body-text-color, inherit);
+  }
+
+  html[data-has-global-button-style="true"] :is(button, .gps-btn) {
+    font-size: var(--button-font-size, inherit);
+    font-weight: var(--button-font-weight, inherit);
+    font-style: var(--button-font-style, normal);
+    text-decoration: var(--button-text-decoration, none);
+    letter-spacing: var(--button-letter-spacing, normal);
+  }
+
+  html[data-has-global-nav-style="true"] :is(nav, header) {
+    font-size: var(--nav-font-size, inherit);
+    font-weight: var(--nav-font-weight, inherit);
+    font-style: var(--nav-font-style, normal);
+    letter-spacing: var(--nav-letter-spacing, normal);
+  }
+
+  html[data-has-global-table-style="true"] :is(table, th, td) {
+    font-size: var(--table-font-size, inherit);
+    font-weight: var(--table-font-weight, inherit);
+    font-style: var(--table-font-style, normal);
+    letter-spacing: var(--table-letter-spacing, normal);
+    line-height: var(--table-line-height, inherit);
+  }
+
+  /* Module-Scoped Typography Isolation (strictly inside active module container) */
+  [data-mod-typography-enabled="true"] {
+    font-family: var(--mod-font-family, var(--app-font-family, var(--font-sans)));
+    font-size: var(--mod-font-size, inherit);
+    line-height: var(--mod-line-height, inherit);
+    letter-spacing: var(--mod-letter-spacing, normal);
+  }
+
+  [data-mod-typography-enabled="true"] :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--mod-heading-font-family, var(--mod-font-family, var(--heading-font-family))) !important;
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-heading-size="true"] :is(h1, h2, h3, h4, h5, h6) {
+    font-size: var(--mod-heading-size) !important;
+  }
+
+  [data-mod-typography-enabled="true"] :is(p, li, td, th, label, span:not([lang="ur"]):not([lang="ps"]):not([lang="ar"]):not(.font-urdu):not(.font-pashto):not(.font-arabic)) {
+    font-family: var(--mod-body-font-family, var(--mod-font-family, var(--body-font-family)));
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-body-size="true"] :is(p, li, td, th, label) {
+    font-size: var(--mod-body-size) !important;
+  }
+
+  [data-mod-typography-enabled="true"] :is(button, .gps-btn) {
+    font-family: var(--mod-button-font-family, var(--mod-font-family, var(--button-font-family))) !important;
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-button-size="true"] :is(button, .gps-btn) {
+    font-size: var(--mod-button-size) !important;
+  }
+
+  [data-mod-typography-enabled="true"] :is([dir="rtl"], :lang(ur), .font-urdu, .urdu-text) {
+    font-family: var(--mod-urdu-font-family, var(--urdu-font-family, var(--font-urdu))) !important;
+    letter-spacing: 0px !important;
+  }
+
+  [data-mod-typography-enabled="true"] :is(:lang(ps), .font-pashto, .pashto-text, [data-lang="ps"]) {
+    font-family: var(--mod-pashto-font-family, var(--pashto-font-family, var(--font-pashto))) !important;
+    letter-spacing: 0px !important;
+  }
+
+  [data-mod-typography-enabled="true"] :is(:lang(ar), .font-arabic, .arabic-text, [data-lang="ar"]) {
+    font-family: var(--mod-arabic-font-family, var(--arabic-font-family, var(--font-arabic))) !important;
+    letter-spacing: 0px !important;
+  }
+
+  [data-mod-typography-enabled="true"][data-mod-has-weight="true"] :is(h1, h2, h3, h4, h5, h6, p, li, label, td, th, button) {
+    font-weight: var(--mod-font-weight) !important;
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-italic="true"] :is(h1, h2, h3, h4, h5, h6, p, li, label, td, th) {
+    font-style: italic !important;
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-underline="true"] :is(h1, h2, h3, h4, h5, h6, p, li, label) {
+    text-decoration: underline !important;
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-align="true"] :is(h1, h2, h3, h4, h5, h6, p, li) {
+    text-align: var(--mod-text-align) !important;
+  }
+  [data-mod-typography-enabled="true"][data-mod-has-color="true"] :is(h1, h2, h3, h4, h5, h6, p, li, label, td, th) {
+    color: var(--mod-text-color) !important;
+  }
+}
+
+@layer components {
+  /* GLOBAL BUTTON DESIGN SYSTEM — Fit-to-Width Standardized Buttons */
+  .gps-btn {
+    min-height: var(--btn-height);
+    height: auto;
+    max-width: 100%;
+    min-width: 0;
+    padding: var(--btn-py) var(--btn-px);
+    border-radius: var(--btn-radius);
+    border-width: var(--btn-border-width);
+    border-style: solid;
+    border-color: transparent;
+    font-size: var(--btn-font-size);
+    font-weight: 800;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: var(--btn-gap);
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+    transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .gps-btn > svg {
+    width: var(--btn-icon-glyph);
+    height: var(--btn-icon-glyph);
+    flex-shrink: 0;
+  }
+  .gps-btn:hover:not(:disabled) {
+    filter: brightness(1.03);
+  }
+  .gps-btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .gps-btn:focus-visible,
+  .gps-btn-icon:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+  }
+  .gps-btn:disabled,
+  .gps-btn-icon:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  /* Compact Toolbar Button */
+  .gps-btn-sm {
+    min-height: var(--btn-height-sm);
+    height: auto;
+    padding: 6px 12px;
+    border-radius: var(--btn-radius);
+    font-size: 11px;
+  }
+  .gps-btn-sm > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Large Action Button */
+  .gps-btn-lg {
+    min-height: var(--btn-height-lg);
+    height: auto;
+    padding: 10px 18px;
+    border-radius: var(--btn-radius);
+    font-size: 13px;
+  }
+
+  /* Full-Width Fit-to-Container Button */
+  .gps-btn-full {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* Standardized Square Icon-Only Button (40px x 40px, 12px radius, centered 16px glyph) */
+  .gps-btn-icon {
+    width: var(--btn-icon-size);
+    height: var(--btn-icon-size);
+    min-width: var(--btn-icon-size);
+    min-height: var(--btn-icon-size);
+    max-width: var(--btn-icon-size);
+    max-height: var(--btn-icon-size);
+    padding: 0;
+    border-radius: var(--btn-radius);
+    border-width: var(--btn-border-width);
+    border-style: solid;
+    border-color: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .gps-btn-icon > svg {
+    width: var(--btn-icon-glyph);
+    height: var(--btn-icon-glyph);
+    flex-shrink: 0;
+  }
+  .gps-btn-icon:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  /* Responsive Dialog / Form Footer Action Row — Fits narrow phones without horizontal clipping */
+  .gps-btn-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+    gap: var(--btn-grid-gap);
+    align-items: stretch;
+    width: 100%;
+  }
+  .gps-btn-row > .gps-btn {
+    width: 100%;
+  }
+
+  /* Responsive Module Button Grid — Equal widths & heights, auto-adapts across mobile/tablet/desktop */
+  .gps-btn-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    gap: var(--btn-grid-gap);
+    align-items: stretch;
+    width: 100%;
+  }
+  .gps-btn-grid > .gps-btn {
+    width: 100%;
+  }
+
+  /* Compact Filter / Sub-Tab Grid — Prevents sideways overflow on 360px screens */
+  .gps-btn-grid-compact {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
+    gap: 6px;
+    align-items: stretch;
+    width: 100%;
+  }
+  .gps-btn-grid-compact > .gps-btn {
+    width: 100%;
+  }
+
+  /* Single-line compact horizontal class buttons row across all modules */
+  .gps-class-row {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 4px;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .gps-class-row::-webkit-scrollbar {
+    display: none;
+  }
+  .gps-class-row > button {
+    flex: 1 0 auto;
+    white-space: nowrap;
+  }
+
+  /* Responsive Wrapping Button Toolbar — Prevents right-edge button overflow in headers & cards */
+  .gps-btn-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--btn-grid-gap);
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Standardized Icon-Only Cluster Bar */
+  .gps-icon-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  /* Responsive Module Banner Header — Stacks cleanly on narrow mobile, horizontal on sm+ */
+  .gps-module-header {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 100%;
+  }
+  @media (min-width: 640px) {
+    .gps-module-header {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gps-btn,
+    .gps-btn-icon {
+      transition: none;
+    }
+    .gps-btn:active:not(:disabled),
+    .gps-btn-icon:active:not(:disabled) {
+      transform: none;
+    }
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+/* ============================================================================
+ * GLOBAL APPLICATION-WIDE NIGHT MODE THEME ENGINE (Prompt 06)
+ * Guarantees crisp WCAG-AA contrast across all 50+ modules, forms, tables,
+ * dialogs, modals, menus, and settings while preserving colored buttons,
+ * 3D module gradient cards, and [data-preserve-light="true"] A4 paper previews.
+ * ============================================================================ */
+@media screen {
+  html.dark [data-app-shell="true"],
+  html[data-theme="night"] [data-app-shell="true"] {
+    background-color: var(--theme-bg) !important;
+    color: var(--theme-text);
+  }
+
+  /* Neutral light surfaces -> Elevated Night surfaces (excludes printable paper & explicit white badges inside colored cards) */
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-white,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-white\/95,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-white\/90 {
+    background-color: var(--theme-surface) !important;
+    color: var(--theme-text);
+  }
+
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-50\/80,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-50\/70,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-gray-50 {
+    background-color: var(--theme-surface-muted) !important;
+  }
+
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-100,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-100\/80,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-gray-100 {
+    background-color: var(--theme-surface-elevated) !important;
+  }
+
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-200,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-slate-200\/90 {
+    background-color: #1e293b !important;
+  }
+
+  /* Soft pastel light tint boxes -> Deep rich tinted Night Mode surfaces */
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-emerald-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-emerald-50\/70,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-emerald-50\/60 {
+    background-color: rgba(6, 78, 59, 0.34) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-blue-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-sky-50 {
+    background-color: rgba(30, 58, 138, 0.34) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-amber-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-yellow-50 {
+    background-color: rgba(120, 53, 15, 0.34) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-rose-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-red-50 {
+    background-color: rgba(136, 19, 55, 0.34) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-indigo-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-purple-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-violet-50 {
+    background-color: rgba(49, 46, 129, 0.36) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-teal-50,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-cyan-50 {
+    background-color: rgba(19, 78, 74, 0.36) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).bg-orange-50 {
+    background-color: rgba(124, 45, 18, 0.36) !important;
+  }
+
+  /* Borders in Night Mode */
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-slate-100,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-slate-200,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-slate-200\/90,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-slate-200\/80,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-gray-200 {
+    border-color: var(--theme-border) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-slate-300,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-slate-300\/80 {
+    border-color: var(--theme-border-strong) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-emerald-200,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-emerald-200\/90 {
+    border-color: rgba(16, 185, 129, 0.35) !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-blue-200,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-amber-200,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-rose-200,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).border-indigo-200 {
+    border-color: rgba(148, 163, 184, 0.28) !important;
+  }
+
+  /* High-contrast readable typography hierarchy in Night Mode */
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-black,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-slate-900,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-slate-950,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-gray-900 {
+    color: #f8fafc !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-slate-800,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-gray-800 {
+    color: #e2e8f0 !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-slate-700,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-gray-700 {
+    color: #cbd5e1 !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-slate-600,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-slate-500 {
+    color: #94a3b8 !important;
+  }
+
+  /* Keep dark text readable on bright gold/amber/yellow buttons & badges in Night Mode */
+  html.dark [data-preserve-dark-text="true"],
+  html.dark .bg-amber-400,
+  html.dark .bg-amber-300,
+  html.dark .bg-yellow-400,
+  html.dark .bg-amber-100,
+  html.dark .bg-amber-200 {
+    color: #0f172a !important;
+  }
+
+  /* Colored link & badge accents softened for legibility on dark surfaces */
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-emerald-900,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-emerald-800,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-emerald-700 {
+    color: #6ee7b7 !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-blue-900,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-blue-800,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-blue-700 {
+    color: #93c5fd !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-indigo-900,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-indigo-800,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-indigo-700 {
+    color: #a5b4fc !important;
+  }
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-rose-800,
+  html.dark :not([data-preserve-light="true"]):not([data-preserve-light="true"] *).text-rose-700 {
+    color: #fda4af !important;
+  }
+
+  /* Form controls: inputs, selects, textareas */
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+  html.dark select,
+  html.dark textarea {
+    background-color: var(--theme-input-bg) !important;
+    color: var(--theme-text) !important;
+    border-color: var(--theme-input-border) !important;
+  }
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #64748b !important;
+  }
+
+  /* Tables in Night Mode (excludes printable A4 tables marked data-preserve-light) */
+  html.dark :not([data-preserve-light="true"]) > table th,
+  html.dark :not([data-preserve-light="true"]) table thead tr {
+    border-color: var(--theme-border) !important;
+  }
+  html.dark :not([data-preserve-light="true"]) table tbody tr {
+    border-color: var(--theme-border) !important;
   }
 }
 
@@ -71,3 +794,254 @@
     page-break-inside: avoid;
   }
 }
+
+/* ==========================================================================
+   GPS CHAMBAI v1.1.6 — APPLICATION-WIDE DEVICE LAYOUT MODE CSS ENGINE
+   Forces Mobile / Tablet / Desktop layout adaptations across all 24+ modules
+   immediately when the user clicks the top device icons (Mobile, Tablet, Desktop),
+   regardless of physical browser viewport width.
+   ========================================================================== */
+
+/* 1. MOBILE_MODE — Smartphone single/compact column layout */
+html[data-device-mode="mobile"] [data-app-shell="true"] .sm\:grid-cols-2:not(.grid-cols-2):not(.grid-cols-3):not(.grid-cols-4),
+html[data-device-mode="mobile"] [data-app-shell="true"] .md\:grid-cols-2:not(.grid-cols-2):not(.grid-cols-3):not(.grid-cols-4),
+html[data-device-mode="mobile"] [data-app-shell="true"] .md\:grid-cols-3:not(.grid-cols-2):not(.grid-cols-3),
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:grid-cols-2:not(.grid-cols-2),
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:grid-cols-3:not(.grid-cols-2):not(.grid-cols-3),
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:grid-cols-4:not(.grid-cols-2):not(.grid-cols-4),
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:grid-cols-12 {
+  grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:col-span-4,
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:col-span-5,
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:col-span-6,
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:col-span-7,
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:col-span-8,
+html[data-device-mode="mobile"] [data-app-shell="true"] .lg\:col-span-12 {
+  grid-column: span 1 / span 1 !important;
+}
+
+/* 2. TABLET_MODE — 2-3 column balanced grid layout, wider forms & tables */
+html[data-device-mode="tablet"] [data-app-shell="true"] .sm\:grid-cols-2,
+html[data-device-mode="tablet"] [data-app-shell="true"] .md\:grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="tablet"] [data-app-shell="true"] .sm\:grid-cols-3,
+html[data-device-mode="tablet"] [data-app-shell="true"] .md\:grid-cols-3,
+html[data-device-mode="tablet"] [data-app-shell="true"] .lg\:grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="tablet"] [data-app-shell="true"] .sm\:grid-cols-4,
+html[data-device-mode="tablet"] [data-app-shell="true"] .md\:grid-cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="tablet"] [data-app-shell="true"] .sm\:flex-row,
+html[data-device-mode="tablet"] [data-app-shell="true"] .md\:flex-row {
+  flex-direction: row !important;
+}
+
+/* 3. DESKTOP_MODE — Full desktop workspace with multi-column dashboards & wide tables */
+html[data-device-mode="desktop"] [data-app-shell="true"] .sm\:grid-cols-2,
+html[data-device-mode="desktop"] [data-app-shell="true"] .md\:grid-cols-2,
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .sm\:grid-cols-3,
+html[data-device-mode="desktop"] [data-app-shell="true"] .md\:grid-cols-3,
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .sm\:grid-cols-4,
+html[data-device-mode="desktop"] [data-app-shell="true"] .md\:grid-cols-4,
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:grid-cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .md\:grid-cols-5,
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:grid-cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .md\:grid-cols-6,
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:grid-cols-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+}
+
+/* Admission Menu Student Photo Grid: strictly 4 per row in Mobile Mode, 5 in Tablet, 6 in Desktop */
+html[data-device-mode="mobile"] [data-app-shell="true"] .admission-photo-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="tablet"] [data-app-shell="true"] .admission-photo-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .admission-photo-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:grid-cols-12 {
+  grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:col-span-4 {
+  grid-column: span 4 / span 4 !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:col-span-5 {
+  grid-column: span 5 / span 5 !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:col-span-6 {
+  grid-column: span 6 / span 6 !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:col-span-7 {
+  grid-column: span 7 / span 7 !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:col-span-8 {
+  grid-column: span 8 / span 8 !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:col-span-12 {
+  grid-column: span 12 / span 12 !important;
+}
+
+html[data-device-mode="desktop"] [data-app-shell="true"] .sm\:flex-row,
+html[data-device-mode="desktop"] [data-app-shell="true"] .md\:flex-row,
+html[data-device-mode="desktop"] [data-app-shell="true"] .lg\:flex-row {
+  flex-direction: row !important;
+}
+
+/* ==========================================================================
+   GPS CHAMBAI v1.4.9 — GLOBAL ONE UI 9.5 SPRING-CUSHION CARD PRESS EFFECT
+   Smooth tactile compression on finger-down (95ms), springy One UI release
+   (260ms cubic-bezier(0.22, 1, 0.36, 1)), subtle press highlight sheen, and
+   zero Android WebView tap flash across all Home, Hub, & Dashboard cards.
+   ========================================================================== */
+@layer components {
+  .oneui-card-press,
+  .oneui-card-press-wide,
+  .gps-card,
+  [data-testid^="home-card-"],
+  [data-testid^="daily-attendance-cardbox-"],
+  [data-testid^="other-cardbox-"],
+  [data-testid^="hub-cardbox-"],
+  [data-testid^="students-records-cardbox-"],
+  [data-testid^="dashboard-card-"],
+  [data-testid^="dashboard-seg-"],
+  [data-testid^="manual-clicker-btn-"],
+  [data-testid^="office-doc-card-"] {
+    position: relative;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transform-origin: center center;
+    backface-visibility: hidden;
+    will-change: transform, filter;
+    transition:
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      filter 200ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+
+  .oneui-card-press::after,
+  .oneui-card-press-wide::after,
+  [data-testid^="home-card-"]::after,
+  [data-testid^="daily-attendance-cardbox-"]::after,
+  [data-testid^="other-cardbox-"]::after,
+  [data-testid^="hub-cardbox-"]::after,
+  [data-testid^="students-records-cardbox-"]::after,
+  [data-testid^="dashboard-seg-"]::after,
+  [data-testid^="manual-clicker-btn-"]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      circle at 50% 42%,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(255, 255, 255, 0.06) 55%,
+      rgba(15, 23, 42, 0.10) 100%
+    );
+    opacity: 0;
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 25;
+  }
+
+  @media (hover: hover) {
+    .oneui-card-press:hover,
+    [data-testid^="home-card-"]:hover,
+    [data-testid^="daily-attendance-cardbox-"]:hover,
+    [data-testid^="other-cardbox-"]:hover,
+    [data-testid^="hub-cardbox-"]:hover,
+    [data-testid^="students-records-cardbox-"]:hover {
+      transform: translateY(-2px) scale(1.008);
+    }
+  }
+
+  /* Finger-down spring cushion press (grid tiles & action cards) */
+  .oneui-card-press:active,
+  [data-testid^="home-card-"]:active,
+  [data-testid^="daily-attendance-cardbox-"]:active,
+  [data-testid^="other-cardbox-"]:active,
+  [data-testid^="hub-cardbox-"]:active,
+  [data-testid^="students-records-cardbox-"]:active,
+  [data-testid^="dashboard-seg-"]:active,
+  [data-testid^="manual-clicker-btn-"]:active,
+  [data-testid^="office-doc-card-"]:active {
+    transform: scale(0.952) !important;
+    filter: brightness(0.96) saturate(1.04);
+    transition-duration: 95ms !important;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+  }
+
+  /* Subtle compression for wide list rows & large dashboard container panels */
+  .oneui-card-press-wide:active,
+  .gps-card:active,
+  [data-testid^="dashboard-card-"]:active {
+    transform: scale(0.976) !important;
+    filter: brightness(0.975);
+    transition-duration: 95ms !important;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+  }
+
+  .oneui-card-press:active::after,
+  .oneui-card-press-wide:active::after,
+  [data-testid^="home-card-"]:active::after,
+  [data-testid^="daily-attendance-cardbox-"]:active::after,
+  [data-testid^="other-cardbox-"]:active::after,
+  [data-testid^="hub-cardbox-"]:active::after,
+  [data-testid^="students-records-cardbox-"]:active::after,
+  [data-testid^="dashboard-seg-"]:active::after,
+  [data-testid^="manual-clicker-btn-"]:active::after {
+    opacity: 1;
+    transition-duration: 80ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .oneui-card-press:active,
+    .oneui-card-press-wide:active,
+    .gps-card:active,
+    [data-testid^="home-card-"]:active,
+    [data-testid^="daily-attendance-cardbox-"]:active,
+    [data-testid^="other-cardbox-"]:active,
+    [data-testid^="hub-cardbox-"]:active,
+    [data-testid^="students-records-cardbox-"]:active,
+    [data-testid^="dashboard-card-"]:active,
+    [data-testid^="dashboard-seg-"]:active,
+    [data-testid^="manual-clicker-btn-"]:active,
+    [data-testid^="office-doc-card-"]:active {
+      transform: none !important;
+    }
+  }
+}
+
+

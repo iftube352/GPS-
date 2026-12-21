@@ -1,43 +1,65 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  FolderOpen,
   ChevronRight,
+  ChevronDown,
   ArrowUp,
   ArrowDown,
   RotateCcw,
-  Palette,
-  Move,
-  LayoutGrid,
-  List,
+  Trash2,
+  FolderInput,
 } from 'lucide-react';
 import {
   ActiveScreen,
   AppCustomizationSettings,
   DeviceFrameMode,
-  HomeBottomButtonId,
 } from '../../types';
 import { StorageService, DEFAULT_CUSTOMIZATION } from '../../services/storage';
+import { AppThemeMode, ThemeService } from '../../services/themeService';
+import { DISTINCT_HOME_CARD_THEMES } from '../../services/homeCardThemeManager';
+import { FontManager } from '../../services/fontManager';
+import { CustomFontService } from '../../services/customFontService';
+import {
+  DESKTOP_MODE,
+  normalizeDeviceMode,
+  TABLET_MODE,
+} from '../../services/deviceLayoutManager';
 import {
   MonoAdmissionsIcon,
   MonoQrAttendanceIcon,
   MonoStaffDataIcon,
   MonoGalleryIcon,
-  MonoVideosIcon,
   MonoPdfEbookIcon,
   MonoOthersIcon,
   MonoAiIcon,
-  MonoSsrIcon,
-  MonoPtcFundIcon,
+  MonoStudentsIcon,
+  MonoExamIcon,
   MonoOfficeDataIcon,
-  MonoBackupIcon,
   RenderModuleIcon,
 } from '../common/MonochromeIcons';
+import { HOME_REFERENCE_ICON_MAP } from '../common/HomeReferenceIcons';
 import { useViewMode } from '../common/ViewModeToggle';
-import { OTHER_CORE_MODULES } from './OtherModule/OtherDashboard';
 import {
   HomeCustomizationModal,
   CustomizableCardMeta,
 } from './HomeCustomizationModal';
+import {
+  CORE_SYSTEM_MODULES,
+  getActiveModulesForLocation,
+  saveModuleDeletion,
+  ModuleManagerModal,
+} from '../common/ModuleManagerModal';
+import { EducationPortalButtons } from '../common/EducationPortalButtons';
+import { HomeStudentFloatingSearch } from '../common/HomeStudentFloatingSearch';
+import { DashboardSection } from './DashboardModule';
+import {
+  buildModuleCardSurfaceStyle,
+  getCardFinishOverlayStyle,
+} from '../../utils/glassCardStyle';
+import {
+  DEFAULT_DASHBOARD_WALLPAPER_CONFIG,
+  resolveCardVisualFinish,
+  resolveDashboardPreset,
+} from '../../data/dashboardWallpaperPresets';
 
 interface HomeScreenProps {
   onNavigate: (screen: ActiveScreen) => void;
@@ -57,27 +79,36 @@ export interface HomeModuleCardDef {
   Icon: React.FC<{ size?: number; className?: string }>;
 }
 
+/**
+ * Exact 10 Home Screen module cards matching GPS Chambai Kohat reference design
+ * (`Screenshot_20261211_141822_GPS Chambai.jpg`):
+ * Row 1: Students Records (#1D5AEF) | Daily Attendance (#DC1414)
+ * Row 2: Staff Data (#058A07)       | Classes (#B2B508)
+ * Row 3: AI Teaching Suite (#742BD9)| Gallery (#EC1C6E)
+ * Row 4: Books & Guides (#0099CC)   | Exam (#E89704)
+ * Row 5: Office Data (#9C4C03)      | Others (#525659)
+ */
 export const HOME_MODULES: HomeModuleCardDef[] = [
   {
     id: 'admission',
     customKey: 'admission',
-    en: 'Admission',
-    ur: 'داخلہ',
-    desc: 'Student & Teacher Admission Records',
-    defaultGradientFrom: '#A812FF',
-    defaultGradientTo: '#7B09E8',
-    shadowColor: 'rgba(139, 12, 238, 0.28)',
+    en: 'Students Records',
+    ur: 'طلبہ ریکارڈ',
+    desc: 'New Admission, Students Record, Monthly Admission, Daily Enrollment & Uploading',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.admission.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.admission.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.admission.shadowColor,
     Icon: MonoAdmissionsIcon,
   },
   {
     id: 'other_attendance',
-    customKey: 'qr_scanner',
-    en: 'QR Scanner',
-    ur: 'کیو آر اسکینر',
-    desc: 'QR Attendance & Student Verification',
-    defaultGradientFrom: '#00D084',
-    defaultGradientTo: '#00B87C',
-    shadowColor: 'rgba(0, 196, 124, 0.28)',
+    customKey: 'other_attendance',
+    en: 'Daily Attendance',
+    ur: 'روزانہ حاضری',
+    desc: 'Teacher Attendance, Students Attendance & QR Attendance',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.other_attendance.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.other_attendance.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.other_attendance.shadowColor,
     Icon: MonoQrAttendanceIcon,
   },
   {
@@ -86,64 +117,86 @@ export const HOME_MODULES: HomeModuleCardDef[] = [
     en: 'Staff Data',
     ur: 'اسٹاف ڈیٹا',
     desc: 'Teachers, Documents & Certificates',
-    defaultGradientFrom: '#0A48FF',
-    defaultGradientTo: '#0066FF',
-    shadowColor: 'rgba(6, 82, 255, 0.28)',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.staff.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.staff.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.staff.shadowColor,
     Icon: MonoStaffDataIcon,
+  },
+  {
+    id: 'classes',
+    customKey: 'classes',
+    en: 'Classes',
+    ur: 'کلاسز',
+    desc: 'Class, Certificate Issue, Struck Off, Lesson Plans & Student Diary',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.classes.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.classes.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.classes.shadowColor,
+    Icon: MonoStudentsIcon,
+  },
+  {
+    id: 'other_ai',
+    customKey: 'other_ai',
+    en: 'AI Teaching Suite',
+    ur: 'مصنوعی ذہانت (AI)',
+    desc: 'Worksheet, Lesson & Quiz Generator',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.other_ai.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.other_ai.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.other_ai.shadowColor,
+    Icon: MonoAiIcon,
   },
   {
     id: 'gallery',
     customKey: 'gallery',
     en: 'Gallery',
     ur: 'گیلری',
-    desc: 'School Photos & Videos Media',
-    defaultGradientFrom: '#FF8A00',
-    defaultGradientTo: '#FF5E00',
-    shadowColor: 'rgba(255, 115, 0, 0.28)',
+    desc: 'Images, Classroom Videos & Full-Screen Camera Studio',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.gallery.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.gallery.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.gallery.shadowColor,
     Icon: MonoGalleryIcon,
-  },
-  {
-    id: 'videos',
-    customKey: 'videos',
-    en: 'Videos',
-    ur: 'ویڈیوز',
-    desc: 'Classroom & Event Videos',
-    defaultGradientFrom: '#0072FF',
-    defaultGradientTo: '#0099FF',
-    shadowColor: 'rgba(0, 128, 255, 0.28)',
-    Icon: MonoVideosIcon,
   },
   {
     id: 'books',
     customKey: 'books',
-    en: 'Books',
-    ur: 'کتابیں',
-    desc: 'Curriculum & Textbooks Library',
-    defaultGradientFrom: '#FF2A00',
-    defaultGradientTo: '#FF0800',
-    shadowColor: 'rgba(255, 30, 0, 0.28)',
+    en: 'Books & Guides',
+    ur: 'کتابیں اور گائیڈز',
+    desc: 'Textbooks, Teacher Guides & Book Demand Library',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.books.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.books.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.books.shadowColor,
     Icon: MonoPdfEbookIcon,
   },
   {
-    id: 'guides',
-    customKey: 'guides',
-    en: 'Guides',
-    ur: 'رہنما کتب',
-    desc: 'Teacher Guides & Pedagogical Handbooks',
-    defaultGradientFrom: '#059669',
-    defaultGradientTo: '#047857',
-    shadowColor: 'rgba(5, 150, 105, 0.28)',
-    Icon: MonoPdfEbookIcon,
+    id: 'exam_hub',
+    customKey: 'exam_hub',
+    en: 'Exam',
+    ur: 'امتحانات',
+    desc: '1st Semester Exam, 2nd Semester Exam, Time Table & Result',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.exam_hub.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.exam_hub.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.exam_hub.shadowColor,
+    Icon: MonoExamIcon,
+  },
+  {
+    id: 'office_data_hub',
+    customKey: 'office_data_hub',
+    en: 'Office Data',
+    ur: 'آفس ڈیٹا',
+    desc: 'SSR, PTC Funds & Office Data and Orders',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.office_data_hub.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.office_data_hub.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.office_data_hub.shadowColor,
+    Icon: MonoOfficeDataIcon,
   },
   {
     id: 'other',
     customKey: 'other',
     en: 'Others',
-    ur: 'دیگر ریکارڈ',
-    desc: 'Class, PTC Fund, Results, Exams & Settings',
-    defaultGradientFrom: '#475569',
-    defaultGradientTo: '#334155',
-    shadowColor: 'rgba(71, 85, 105, 0.28)',
+    ur: 'دیگر',
+    desc: 'Module Management & Future Modules',
+    defaultGradientFrom: DISTINCT_HOME_CARD_THEMES.other.gradientFrom,
+    defaultGradientTo: DISTINCT_HOME_CARD_THEMES.other.gradientTo,
+    shadowColor: DISTINCT_HOME_CARD_THEMES.other.shadowColor,
     Icon: MonoOthersIcon,
   },
 ];
@@ -156,67 +209,118 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [customization, setCustomization] = useState<AppCustomizationSettings>(() =>
     StorageService.getCustomization()
   );
-  const [viewMode, setViewMode] = useViewMode(
+  const [viewMode] = useViewMode(
     'home_screen',
     customization.homeViewMode || 'grid'
   );
-  const [isRearranging, setIsRearranging] = useState(false);
+  const [themeMode, setThemeMode] = useState<AppThemeMode>(() => ThemeService.getThemeMode());
+  const [isRearranging, setIsRearranging] = useState<boolean>(() => {
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('gps_home_move_mode') === '1') {
+        sessionStorage.removeItem('gps_home_move_mode');
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  });
+  const [isDeleteMode] = useState(false);
   const [isCustomizeModalOpen, setIsCustomizeModalOpen] = useState(false);
+  const [moduleModalOpen, setModuleModalOpen] = useState(false);
+  const [moduleModalTab, setModuleModalTab] = useState<'create' | 'move' | 'delete'>('create');
+  const [preselectedModuleId, setPreselectedModuleId] = useState<string | undefined>(undefined);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  const [typographyRevision, setTypographyRevision] = useState(0);
 
   useEffect(() => {
     const refresh = () => {
       const next = StorageService.getCustomization();
       setCustomization(next);
     };
+    const onThemeChange = () => setThemeMode(ThemeService.getThemeMode());
+    const onEnterRearrange = () => setIsRearranging(true);
+    const onFontChange = () => setTypographyRevision((r) => r + 1);
     window.addEventListener('gps-customization-updated', refresh);
-    return () => window.removeEventListener('gps-customization-updated', refresh);
+    window.addEventListener('gps-theme-changed', onThemeChange);
+    window.addEventListener('gps-enter-home-rearrange', onEnterRearrange);
+    window.addEventListener('gps-typography-updated', onFontChange);
+    window.addEventListener('gps-custom-fonts-updated', onFontChange);
+    window.addEventListener('gps-font-preferences-updated', onFontChange);
+    return () => {
+      window.removeEventListener('gps-customization-updated', refresh);
+      window.removeEventListener('gps-theme-changed', onThemeChange);
+      window.removeEventListener('gps-enter-home-rearrange', onEnterRearrange);
+      window.removeEventListener('gps-typography-updated', onFontChange);
+      window.removeEventListener('gps-custom-fonts-updated', onFontChange);
+      window.removeEventListener('gps-font-preferences-updated', onFontChange);
+    };
   }, []);
 
-  const allCustomizableCardsMeta: CustomizableCardMeta[] = useMemo(
-    () => [
-      ...HOME_MODULES.map((m) => ({
+  const allAvailableFonts = useMemo(
+    () => CustomFontService.getAllAvailableFonts(),
+    [typographyRevision]
+  );
+  const activeFontPrefs = useMemo(
+    () => CustomFontService.getFontPreferences(),
+    [typographyRevision]
+  );
+  const activeTypographyState = useMemo(
+    () => FontManager.getTypographyState(),
+    [typographyRevision, customization]
+  );
+
+  const allCustomizableCardsMeta: CustomizableCardMeta[] = useMemo(() => {
+    const seen = new Set<string>();
+    const list: CustomizableCardMeta[] = [];
+    for (const m of CORE_SYSTEM_MODULES) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      list.push({
         id: m.id,
         key: m.customKey,
         group: 'Home Screen' as const,
         defaultEn: m.en,
         defaultUr: m.ur,
         defaultDesc: m.desc,
-        defaultFrom: m.defaultGradientFrom,
-        defaultTo: m.defaultGradientTo,
-        DefaultIcon: m.Icon,
-      })),
-      ...OTHER_CORE_MODULES.map((m) => ({
-        id: m.id,
-        key: m.id,
-        group: 'Other Module' as const,
-        defaultEn: m.en,
-        defaultUr: m.ur,
-        defaultDesc: m.desc,
         defaultFrom: m.gradientFrom,
         defaultTo: m.gradientTo,
         DefaultIcon: m.Icon,
-      })),
-    ],
-    []
-  );
+      });
+    }
+    return list;
+  }, []);
 
-  const orderedModules = useMemo(() => {
-    const order = customization.homeCardOrder;
-    if (!order || order.length === 0) return HOME_MODULES;
-    const map = new Map(HOME_MODULES.map((m) => [m.id, m]));
-    const result: HomeModuleCardDef[] = [];
-    order.forEach((id) => {
-      const item = map.get(id as ActiveScreen);
-      if (item) {
-        result.push(item);
-        map.delete(id as ActiveScreen);
-      }
-    });
-    map.forEach((item) => result.push(item));
-    return result;
-  }, [customization.homeCardOrder]);
+  const orderedModules: HomeModuleCardDef[] = useMemo(() => {
+    return getActiveModulesForLocation(customization, 'home').map((item) => ({
+      id: item.id,
+      customKey: item.customKey,
+      en: item.en,
+      ur: item.ur,
+      desc: item.desc,
+      defaultGradientFrom: item.gradientFrom,
+      defaultGradientTo: item.gradientTo,
+      shadowColor: item.shadowColor,
+      Icon: item.Icon,
+    }));
+  }, [customization]);
+
+  const handleOpenModuleModal = (
+    tab: 'create' | 'move' | 'delete',
+    targetModId?: string
+  ) => {
+    setPreselectedModuleId(targetModId);
+    setModuleModalTab(tab);
+    setModuleModalOpen(true);
+  };
+
+  const handleDeleteCardDirect = (modId: string) => {
+    if (modId === 'other') return;
+    const updated = saveModuleDeletion(customization, modId, false);
+    setCustomization(updated);
+  };
 
   const handleReorderModules = (fromId: string, toId: string) => {
     if (fromId === toId) return;
@@ -253,73 +357,114 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const handleResetCardOrder = () => {
     const updated: AppCustomizationSettings = {
       ...customization,
-      homeCardOrder: HOME_MODULES.map((m) => m.id),
+      homeCardOrder: [...(DEFAULT_CUSTOMIZATION.homeCardOrder || [])],
     };
     setCustomization(updated);
     StorageService.saveCustomization(updated);
   };
 
-  const handleToggleGridListView = () => {
-    const nextMode = viewMode === 'grid' ? 'list' : 'grid';
-    setViewMode(nextMode);
-    const updated: AppCustomizationSettings = {
-      ...customization,
-      homeViewMode: nextMode,
-    };
-    setCustomization(updated);
-    StorageService.saveCustomization(updated);
-  };
+  const activeDeviceMode = normalizeDeviceMode(deviceMode);
 
   const cardHeightClass =
     customization.cardSize === 'compact'
-      ? 'h-[68px]'
+      ? activeDeviceMode === DESKTOP_MODE
+        ? 'min-h-[88px]'
+        : activeDeviceMode === TABLET_MODE
+        ? 'min-h-[84px]'
+        : 'min-h-[78px]'
       : customization.cardSize === 'spacious'
-      ? 'h-[88px]'
-      : 'h-[76px]';
+      ? activeDeviceMode === DESKTOP_MODE
+        ? 'min-h-[110px]'
+        : activeDeviceMode === TABLET_MODE
+        ? 'min-h-[104px]'
+        : 'min-h-[96px]'
+      : activeDeviceMode === DESKTOP_MODE
+      ? 'min-h-[100px]'
+      : activeDeviceMode === TABLET_MODE
+      ? 'min-h-[94px]'
+      : 'min-h-[86px]';
 
-  const customCols = customization.dashboardColumns;
-  const gridColsClass =
+  const effectiveCols =
     viewMode === 'list'
-      ? deviceMode === 'full'
-        ? 'grid-cols-1 md:grid-cols-2'
-        : 'grid-cols-1'
-      : customCols === 1
-      ? 'grid-cols-1'
-      : customCols === 3
-      ? 'grid-cols-2 sm:grid-cols-3'
-      : customCols === 4
-      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
-      : deviceMode === 'full'
-      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
-      : deviceMode === 'tablet'
-      ? 'grid-cols-2 sm:grid-cols-3'
-      : 'grid-cols-2';
+      ? activeDeviceMode === DESKTOP_MODE || activeDeviceMode === TABLET_MODE
+        ? 2
+        : 1
+      : activeDeviceMode === DESKTOP_MODE
+      ? 4
+      : activeDeviceMode === TABLET_MODE
+      ? 3
+      : 2;
 
-  const isDarkTheme = customization.themeMode === 'dark';
+  const gridColsClass =
+    effectiveCols === 4
+      ? 'grid-cols-4'
+      : effectiveCols === 3
+      ? 'grid-cols-3'
+      : effectiveCols === 2
+      ? 'grid-cols-2'
+      : 'grid-cols-1';
+
+  const maxContainerClass =
+    activeDeviceMode === DESKTOP_MODE
+      ? 'max-w-7xl'
+      : activeDeviceMode === TABLET_MODE
+      ? 'max-w-5xl'
+      : 'max-w-xl';
+
+  const isDarkTheme = themeMode === 'night' || customization.themeMode === 'dark';
   const wpConfig = customization.wallpaperConfig;
+  const dashWpConfig = {
+    ...DEFAULT_DASHBOARD_WALLPAPER_CONFIG,
+    ...(customization.dashboardWallpaperConfig || {}),
+  };
+  const useUnifiedBg = dashWpConfig.applyBackgroundEverywhere !== false;
+  const activeHomeFinish = resolveCardVisualFinish(dashWpConfig, 'home');
+  const finishOverlayStyle = getCardFinishOverlayStyle(activeHomeFinish);
+  const glassOpacityPct = dashWpConfig.cardGlassOpacity ?? 36;
   const homeScreenWallpaperUrl =
-    (wpConfig?.targetMode === 'home_screen' && wpConfig?.url) ||
-    customization.homeWallpaperUrl ||
-    '';
-
-  const bottomButtonsOrder: HomeBottomButtonId[] =
-    customization.homeBottomButtonsOrder &&
-    customization.homeBottomButtonsOrder.length === 4
-      ? customization.homeBottomButtonsOrder
-      : DEFAULT_CUSTOMIZATION.homeBottomButtonsOrder!;
+    !useUnifiedBg &&
+    (customization.homeWallpaperUrl ||
+      (wpConfig?.targetMode === 'home_screen' ? wpConfig?.url : '') ||
+      '');
+  const homePresetId = wpConfig?.presetId || 'theme_default';
+  const homeGradientPreset =
+    !useUnifiedBg &&
+    !homeScreenWallpaperUrl &&
+    homePresetId !== 'theme_default' &&
+    homePresetId !== 'solid' &&
+    homePresetId !== 'custom'
+      ? resolveDashboardPreset(homePresetId)
+      : null;
+  const homeSolidBgColor =
+    wpConfig?.bgColor || customization.homeBgColor || '';
 
   return (
     <div
-      className={`relative px-3 pt-2 pb-5 flex flex-col justify-between min-h-full select-none overflow-hidden ${
+      data-testid="home-screen-root"
+      data-device-mode={activeDeviceMode}
+      data-home-card-style={activeHomeFinish}
+      className={`relative ${
+        activeDeviceMode === DESKTOP_MODE
+          ? 'px-5 pt-3 pb-6'
+          : activeDeviceMode === TABLET_MODE
+          ? 'px-4 pt-2.5 pb-5'
+          : 'px-2.5 pt-2 pb-5'
+      } flex flex-col justify-between min-h-full select-none overflow-x-clip ${
         isDarkTheme ? 'text-slate-100' : ''
       }`}
       style={{
-        backgroundColor: isDarkTheme
+        background: useUnifiedBg
+          ? 'transparent'
+          : homeGradientPreset
+          ? homeGradientPreset.cssBackground
+          : homeSolidBgColor
+          ? homeSolidBgColor
+          : isDarkTheme
           ? '#0f172a'
-          : customization.homeBgColor || '#F8FAFC',
+          : '#F4F5F8',
       }}
     >
-      {/* Optional Home Screen Background Wallpaper Layer with Blur, Brightness & Overlay */}
+      {/* Optional Home Screen Background Wallpaper Layer when Unified Backdrop is off */}
       {homeScreenWallpaperUrl && (
         <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
           <img
@@ -342,132 +487,59 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
-      <div className="relative z-10 flex flex-col gap-2.5">
-        {/* School Building Illustration Banner */}
-        <div className="relative w-full h-24 sm:h-28 rounded-2xl overflow-hidden border border-slate-300/80 shadow-sm bg-gradient-to-b from-sky-100 via-sky-50 to-amber-50/40 shrink-0">
-          <svg
-            viewBox="0 0 600 220"
-            className="w-full h-full object-cover"
-            preserveAspectRatio="xMidYMid slice"
+      <div className={`relative z-10 w-full ${maxContainerClass} mx-auto flex flex-col gap-3`}>
+        {/* ================= SECTION 1: OPENING DASHBOARD (RIGHT AFTER SPLASH SCREEN) ================= */}
+        <DashboardSection
+          lang={lang}
+          deviceMode={activeDeviceMode}
+          logoUrl={
+            customization.customLogoDataUrl ||
+            customization.schoolLogoUrl ||
+            '/assets/aistudio/20260903_200547_79893d25.png'
+          }
+          isDarkTheme={isDarkTheme}
+          onNavigate={onNavigate}
+        />
+
+        {/* Subtle Scroll Divider: Scroll up to transition smoothly into Home Screen Modules */}
+        <div className="flex items-center gap-2 pt-1">
+          <div className={`h-px flex-1 ${isDarkTheme ? 'bg-slate-700' : 'bg-slate-300/90'}`} />
+          <a
+            href="#home-modules-section"
+            onClick={(e) => {
+              e.preventDefault();
+              document
+                .getElementById('home-modules-section')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide uppercase px-2.5 py-1 rounded-lg transition-colors ${
+              isDarkTheme
+                ? 'text-slate-300 hover:text-white bg-slate-800/80'
+                : 'text-slate-600 hover:text-slate-900 bg-white/80 border border-slate-200/80'
+            }`}
           >
-            {/* Sky & Soft Clouds */}
-            <rect width="600" height="220" fill="#DDF2FD" />
-            <ellipse cx="140" cy="36" rx="55" ry="14" fill="#FFFFFF" opacity="0.85" />
-            <ellipse cx="340" cy="28" rx="70" ry="16" fill="#FFFFFF" opacity="0.85" />
-            <ellipse cx="480" cy="38" rx="48" ry="12" fill="#FFFFFF" opacity="0.8" />
+            <span>{lang === 'ur' ? 'ہوم سکرین ماڈیولز' : 'Home Screen Modules'}</span>
+            <ChevronDown size={13} />
+          </a>
+          <div className={`h-px flex-1 ${isDarkTheme ? 'bg-slate-700' : 'bg-slate-300/90'}`} />
+        </div>
 
-            {/* Background Green Trees */}
-            <circle cx="95" cy="80" r="35" fill="#A3CFA0" opacity="0.65" />
-            <circle cx="245" cy="70" r="38" fill="#9BC997" opacity="0.65" />
-            <circle cx="385" cy="72" r="40" fill="#A3CFA0" opacity="0.65" />
-            <circle cx="495" cy="65" r="36" fill="#95C491" opacity="0.65" />
+        {/* ================= SECTION 2: HOME SCREEN (SEARCH, PORTALS & 3D MODULE CARDS) ================= */}
+        <div id="home-modules-section" className="flex flex-col gap-2.5 scroll-mt-2">
+          <HomeStudentFloatingSearch
+            lang={lang}
+            isDarkTheme={isDarkTheme}
+            onNavigate={onNavigate}
+          />
 
-            {/* Main School Building Roof Band */}
-            <polygon points="85,82 470,82 470,104 85,104" fill="#D7B4B2" />
-            <polygon points="470,82 595,40 595,72 470,104" fill="#C9A3A1" />
-
-            {/* Main School Facade */}
-            <rect x="85" y="104" width="385" height="68" fill="#FDF2E9" />
-            <polygon points="470,104 595,72 595,180 470,172" fill="#F5E6DA" />
-
-            {/* Pillars & Veranda Doors */}
-            <rect x="98" y="120" width="16" height="52" fill="#C4C4C4" />
-            <rect x="195" y="114" width="24" height="58" fill="#8E8E8E" />
-            <rect x="242" y="114" width="26" height="58" fill="#8E8E8E" />
-            <rect
-              x="336"
-              y="112"
-              width="34"
-              height="34"
-              fill="#8E8E8E"
-              stroke="#FFFFFF"
-              strokeWidth="2"
-            />
-            <line x1="353" y1="112" x2="353" y2="146" stroke="#FFFFFF" strokeWidth="2" />
-            <line x1="336" y1="129" x2="370" y2="129" stroke="#FFFFFF" strokeWidth="2" />
-
-            {/* Columns */}
-            <rect x="168" y="84" width="8" height="88" fill="#EFE6DD" />
-            <rect x="230" y="84" width="8" height="88" fill="#EFE6DD" />
-            <rect x="310" y="84" width="8" height="88" fill="#EFE6DD" />
-            <rect x="425" y="84" width="8" height="88" fill="#EFE6DD" />
-
-            {/* Pakistan Flag on Roof */}
-            <line x1="234" y1="30" x2="234" y2="155" stroke="#888" strokeWidth="2.5" />
-            <path d="M234 32 L205 42 L205 60 L234 52 Z" fill="#3B7A57" />
-            <rect x="227" y="32" width="7" height="20" fill="#FFFFFF" />
-            <circle cx="216" cy="46" r="4.5" fill="#FFFFFF" />
-            <circle cx="218" cy="45" r="3.8" fill="#3B7A57" />
-
-            {/* Courtyard & CHAMBAI Plinth */}
-            <polygon points="0,172 600,172 600,220 0,220" fill="#ECECEC" />
-            <rect
-              x="210"
-              y="156"
-              width="64"
-              height="18"
-              rx="2"
-              fill="#FFF8F0"
-              stroke="#DCD3C8"
-            />
-            <text
-              x="242"
-              y="168"
-              textAnchor="middle"
-              fill="#C9968B"
-              fontSize="8.5"
-              fontWeight="800"
-              fontFamily="sans-serif"
-            >
-              CHAMBAI
-            </text>
-
-            {/* Courtyard Round Garden */}
-            <ellipse
-              cx="220"
-              cy="190"
-              rx="54"
-              ry="11"
-              fill="#D5DED3"
-              stroke="#C2CBC0"
-              strokeWidth="2"
-            />
-            <circle cx="218" cy="176" r="11" fill="#9CE0A6" />
-          </svg>
-
-          {/* School Logo on One Side & Official School Identity on the Other Side */}
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-emerald-950/95 via-emerald-900/80 to-transparent pt-3 pb-1.5 px-2.5 flex items-center justify-between gap-2">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white p-0.5 border-2 border-amber-400 shadow-lg shrink-0 overflow-hidden flex items-center justify-center">
-              <img
-                src={
-                  customization.customLogoDataUrl ||
-                  customization.schoolLogoUrl ||
-                  '/assets/aistudio/20260903_200547_79893d25.png'
-                }
-                alt="GPS Chambai Logo"
-                className="w-full h-full object-cover rounded-full"
-              />
-            </div>
-
-            <div className="text-right text-white min-w-0 flex-1 drop-shadow-sm">
-              <h2 className="text-[11px] sm:text-xs font-black tracking-tight text-white leading-tight truncate">
-                Govt. Primary School Chambai Kohat
-              </h2>
-              <p className="text-[9px] sm:text-[10px] font-extrabold text-amber-300 leading-tight">
-                EMIS School Code: 16454 • Circle: Jarma
-              </p>
-              <p className="text-[8px] sm:text-[9px] font-bold text-emerald-100 leading-tight">
-                Elementary &amp; Secondary Education Department, KP
-              </p>
-            </div>
-          </div>
+          <EducationPortalButtons lang={lang} />
         </div>
 
         {/* Active Card Movement Banner when MOVE CARD mode is toggled */}
         {isRearranging && (
           <div className="bg-amber-400 text-slate-950 px-3 py-2 rounded-2xl text-xs font-black flex flex-wrap items-center justify-between gap-2 shadow-sm">
             <span>
-              Card Move Mode Active: Drag any card or tap the Up / Down arrows to rearrange. Saved automatically!
+              Card Move Mode Active: Drag any card or use the small buttons above each card to rearrange. Saved automatically!
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -489,10 +561,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
-        {/* Home Module Cards (Grid or List View) */}
+        {/* ================= BAND 3: ALL HOME SCREEN MODULE CARDS (ADAPTS TO MOBILE 2-COL, TABLET 3-COL, DESKTOP 4-COL) ================= */}
         <div
+          data-testid="home-cards-grid"
+          data-columns={String(effectiveCols)}
+          data-device-mode={activeDeviceMode}
+          data-card-count={orderedModules.length}
           className={`grid ${gridColsClass}`}
-          style={{ gap: `${customization.cardSpacing ?? 12}px` }}
+          style={{ gap: `${customization.cardSpacing ?? (activeDeviceMode === DESKTOP_MODE ? 14 : 12)}px` }}
         >
           {orderedModules.map((mod, idx) => {
             const adv = customization.cardAdvancedConfigs?.[mod.customKey] || {};
@@ -515,19 +591,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               customization.cardColors?.[mod.customKey] ||
               mod.defaultGradientFrom;
             const angle = adv.gradientAngle ?? 135;
-            const colorMode = adv.colorMode || 'gradient2';
-
-            let backgroundValue = `linear-gradient(${angle}deg, ${fromCol} 0%, ${toCol} 100%)`;
-            if (colorMode === 'solid') {
-              backgroundValue = solidCol;
-            } else if (colorMode === 'gradient3') {
-              backgroundValue =
-                adv.gradientType === 'radial'
-                  ? `radial-gradient(circle, ${fromCol} 0%, ${midCol} 50%, ${toCol} 100%)`
-                  : `linear-gradient(${angle}deg, ${fromCol} 0%, ${midCol} 50%, ${toCol} 100%)`;
-            } else if (adv.gradientType === 'radial') {
-              backgroundValue = `radial-gradient(circle, ${fromCol} 0%, ${toCol} 100%)`;
-            }
+            const colorMode = adv.colorMode || 'solid';
 
             const customBorderColor =
               customization.cardBorderColors?.[mod.customKey] || 'rgba(255,255,255,0.28)';
@@ -548,16 +612,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             const radiusPx = adv.borderRadius ?? customization.cardBorderRadius ?? 16;
             const cardOpacity = (adv.cardOpacity ?? 100) / 100;
 
-            const bgStyle: React.CSSProperties = {
-              background: backgroundValue,
-              boxShadow: boxShadowValue,
-              borderRadius: `${radiusPx}px`,
-              borderWidth: `${borderWidth}px`,
-              borderStyle: 'solid',
-              borderColor: customBorderColor,
-              color: customTextColor,
-              opacity: cardOpacity,
-            };
+            // Resolve individual card typography (MODULE 05 & MODULE 06 4-tier priority hierarchy)
+            const cardFonts = FontManager.resolveCardFontStyles(
+              mod.id,
+              activeTypographyState,
+              activeFontPrefs,
+              allAvailableFonts
+            );
+            const effectiveTextColor = cardFonts.textColor || customTextColor;
+
+            const bgStyle: React.CSSProperties = buildModuleCardSurfaceStyle({
+              finish: activeHomeFinish,
+              fromCol,
+              midCol,
+              toCol,
+              solidCol,
+              colorMode,
+              gradientType: adv.gradientType,
+              angle,
+              glassOpacityPercent: glassOpacityPct,
+              defaultRadius: radiusPx,
+              defaultShadow: boxShadowValue,
+              borderWidth,
+              customBorderColor,
+              customShadowColor: mod.shadowColor,
+              textColor: effectiveTextColor,
+              cardOpacity,
+            });
 
             // Determine if this card has an individual picture OR a shared wallpaper
             const hasCardWallpaper =
@@ -581,14 +662,58 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               ? (adv.overlayOpacity ?? 35) / 100
               : (wpConfig?.overlayOpacity ?? 25) / 100;
 
+            const hasUserCustomIcon = Boolean(
+              customization.customIcons?.[mod.customKey] ||
+                customization.cardBuiltInIcons?.[mod.customKey]
+            );
+            const RefIconComponent =
+              HOME_REFERENCE_ICON_MAP[mod.customKey] ||
+              HOME_REFERENCE_ICON_MAP[mod.id] ||
+              HOME_REFERENCE_ICON_MAP.default_3d;
             const iconSizePx =
-              adv.customIconSize || Math.min(customization.iconSize || 20, 28);
+              adv.customIconSize ||
+              (customization.cardSize === 'compact'
+                ? 44
+                : customization.cardSize === 'spacious'
+                ? 54
+                : 48);
             const iconBadgeBg = adv.iconBgColor || '#ffffff';
             const iconBadgeOp = (adv.iconBgOpacity ?? 95) / 100;
             const iconAlignment = adv.iconAlignment || 'left';
 
             const isBeingDragged = draggedId === mod.id;
             const isDragTarget = dragOverId === mod.id && draggedId !== mod.id;
+
+            const renderCardIconVisual = (listCompact = false) => {
+              if (!hasUserCustomIcon && RefIconComponent) {
+                return (
+                  <div
+                    data-testid={`home-card-icon-3d-${mod.id}`}
+                    className="shrink-0 flex items-center justify-center group-hover:scale-105 transition-transform duration-200"
+                  >
+                    <RefIconComponent size={listCompact ? 44 : iconSizePx} />
+                  </div>
+                );
+              }
+              return (
+                <div
+                  style={{
+                    backgroundColor: iconBadgeBg,
+                    opacity: iconBadgeOp,
+                  }}
+                  className={`${
+                    listCompact ? 'w-10 h-10 rounded-xl' : 'w-11 h-11 rounded-2xl'
+                  } shadow-sm flex items-center justify-center border border-black/5 group-hover:scale-105 transition-transform shrink-0`}
+                >
+                  <RenderModuleIcon
+                    moduleKey={mod.customKey}
+                    DefaultIcon={mod.Icon}
+                    size={Math.min(customization.iconSize || 24, 28)}
+                    className="text-black"
+                  />
+                </div>
+              );
+            };
 
             const renderCardPictureLayer = () =>
               cardPictureSrc ? (
@@ -617,6 +742,67 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </>
               ) : null;
 
+            // Optional horizontal action strip above card ONLY when Move/Delete management mode is active (never overlaps titles/icons)
+            const renderCardActionStripAbove = () => {
+              if (!isRearranging && !(isDeleteMode && mod.id !== 'other')) return null;
+              return (
+                <div
+                  className="mb-1 flex items-center justify-end gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {isDeleteMode && mod.id !== 'other' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenModuleModal('move', mod.id)}
+                        className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-900 text-amber-300 text-[10px] font-bold flex items-center gap-1"
+                        title="Move into another module"
+                      >
+                        <FolderInput size={12} />
+                        <span>Move</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCardDirect(mod.id)}
+                        className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold flex items-center gap-1"
+                        title="Delete Module"
+                      >
+                        <Trash2 size={12} />
+                        <span>Delete</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenModuleModal('move', mod.id)}
+                        className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black flex items-center gap-1 shadow-xs"
+                        title="Move into another module"
+                      >
+                        <FolderInput size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveIndex(idx, -1)}
+                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white shadow-xs"
+                        title="Move Left / Up"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveIndex(idx, 1)}
+                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white shadow-xs"
+                        title="Move Right / Down"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            };
+
             if (viewMode === 'list') {
               return (
                 <div
@@ -639,88 +825,94 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }}
                   className={`relative transition-all ${
                     isBeingDragged ? 'opacity-60 scale-95' : ''
-                  } ${isDragTarget ? 'ring-2 ring-amber-400 rounded-2xl' : ''}`}
+                  } ${isDragTarget ? 'ring-2 ring-amber-400 rounded-3xl' : ''}`}
                 >
+                  {renderCardActionStripAbove()}
                   <button
                     type="button"
+                    data-testid={`home-card-${mod.id}`}
                     onClick={() => {
                       if (!isRearranging) onNavigate(mod.id);
                     }}
                     style={bgStyle}
-                    className="group relative w-full h-[64px] overflow-hidden px-3 py-2 flex items-center justify-between gap-3 text-left transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] focus:outline-none"
+                    className="oneui-card-press-wide group relative w-full min-h-[72px] overflow-hidden px-3.5 py-2.5 flex items-center justify-between gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-emerald-600 cursor-pointer"
                   >
                     {renderCardPictureLayer()}
-                    <div className="relative z-10 flex items-center gap-3 min-w-0">
+                    {finishOverlayStyle && (
                       <div
-                        style={{
-                          backgroundColor: iconBadgeBg,
-                          opacity: iconBadgeOp,
-                        }}
-                        className="w-10 h-10 rounded-xl shadow-sm flex items-center justify-center border border-black/5 shrink-0"
+                        style={finishOverlayStyle}
+                        className="absolute inset-0 pointer-events-none z-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {!cardPictureSrc && (
+                      <svg
+                        viewBox="0 0 320 90"
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                        preserveAspectRatio="none"
                       >
-                        <RenderModuleIcon
-                          moduleKey={mod.customKey}
-                          DefaultIcon={mod.Icon}
-                          size={iconSizePx}
-                          className="text-black"
+                        <path
+                          d="M-10,64 C80,28 190,82 330,18 L330,100 L-10,100 Z"
+                          fill="rgba(255,255,255,0.12)"
                         />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`text-sm font-black tracking-tight truncate ${
-                              lang === 'ur' ? 'font-urdu' : ''
-                            }`}
-                            style={{ color: customTextColor }}
-                          >
-                            {lang === 'ur' ? displayUr : displayEn}
-                          </span>
-                          <span
-                            className="text-[11px] font-bold bg-black/20 px-2 py-0.5 rounded-full font-urdu"
-                            style={{
-                              color: customTextColor,
-                              fontFamily:
-                                "'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif",
-                            }}
-                          >
-                            {displayUr}
-                          </span>
-                        </div>
+                      </svg>
+                    )}
+                    <div className="relative z-10 flex items-center gap-3 min-w-0 flex-1">
+                      {renderCardIconVisual(true)}
+                      <div className="min-w-0 flex-1" dir="ltr">
+                        <span
+                          className="block text-[14.5px] sm:text-[15.5px] font-bold tracking-tight leading-snug truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]"
+                          style={{
+                            color: effectiveTextColor,
+                            fontFamily: cardFonts.titleStack,
+                            fontSize: cardFonts.titleSize ? `${cardFonts.titleSize}px` : undefined,
+                            fontWeight: cardFonts.fontWeight,
+                            fontStyle: cardFonts.italic ? 'italic' : undefined,
+                            textDecoration: cardFonts.underline ? 'underline' : undefined,
+                            lineHeight: cardFonts.lineHeight,
+                            letterSpacing:
+                              typeof cardFonts.letterSpacing === 'number'
+                                ? `${cardFonts.letterSpacing}px`
+                                : undefined,
+                          }}
+                        >
+                          {displayEn}
+                        </span>
                         <p
-                          className="text-[11px] font-semibold opacity-90 truncate"
-                          style={{ color: customTextColor }}
+                          className="text-[11px] font-medium opacity-90 truncate"
+                          style={{
+                            color: effectiveTextColor,
+                            fontFamily: cardFonts.descriptionStack,
+                            fontSize: cardFonts.descriptionSize
+                              ? `${cardFonts.descriptionSize}px`
+                              : undefined,
+                            fontWeight: cardFonts.fontWeight,
+                            fontStyle: cardFonts.italic ? 'italic' : undefined,
+                            lineHeight: cardFonts.lineHeight,
+                          }}
                         >
                           {displayDesc}
                         </p>
                       </div>
                     </div>
-                    {isRearranging ? (
-                      <div
-                        className="relative z-20 flex items-center gap-1"
-                        onClick={(e) => e.stopPropagation()}
+                    <div className="relative z-10 flex items-center gap-2 shrink-0">
+                      <span
+                        dir="rtl"
+                        lang="ur"
+                        className="font-urdu text-[16px] sm:text-[18px] font-semibold leading-[1.7] text-right drop-shadow-[0_1px_3px_rgba(0,0,0,0.22)]"
+                        style={{
+                          color: effectiveTextColor,
+                          fontFamily: cardFonts.subtitleStack,
+                          fontSize: cardFonts.subtitleSize
+                            ? `${cardFonts.subtitleSize}px`
+                            : undefined,
+                          fontWeight: cardFonts.fontWeight,
+                        }}
                       >
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleMoveIndex(idx, -1)}
-                          className="p-1.5 rounded-lg bg-black/35 hover:bg-black/55 text-white"
-                          title="Move Up"
-                        >
-                          <ArrowUp size={13} />
-                        </span>
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleMoveIndex(idx, 1)}
-                          className="p-1.5 rounded-lg bg-black/35 hover:bg-black/55 text-white"
-                          title="Move Down"
-                        >
-                          <ArrowDown size={13} />
-                        </span>
-                      </div>
-                    ) : (
-                      <ChevronRight size={18} className="opacity-85 shrink-0 relative z-10" />
-                    )}
+                        {displayUr}
+                      </span>
+                      <ChevronRight size={18} className="opacity-85 shrink-0" />
+                    </div>
                   </button>
                 </div>
               );
@@ -745,25 +937,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   setDraggedId(null);
                   setDragOverId(null);
                 }}
-                className={`relative transition-all ${
+                className={`relative flex flex-col transition-all ${
                   isBeingDragged ? 'opacity-60 scale-95' : ''
                 } ${isDragTarget ? 'ring-2 ring-amber-400 rounded-2xl' : ''}`}
               >
+                {renderCardActionStripAbove()}
                 <button
                   type="button"
+                  data-testid={`home-card-${mod.id}`}
+                  data-card-radius={radiusPx}
                   onClick={() => {
                     if (!isRearranging) onNavigate(mod.id);
                   }}
                   style={bgStyle}
-                  className={`group relative w-full ${cardHeightClass} overflow-hidden px-2.5 py-2 flex flex-col justify-between text-left transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.96] focus:outline-none`}
+                  className={`oneui-card-press group relative w-full ${cardHeightClass} overflow-hidden px-2.5 sm:px-3 py-2 flex flex-col justify-between text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-emerald-600 cursor-pointer`}
                 >
                   {renderCardPictureLayer()}
+                  {finishOverlayStyle && (
+                    <div
+                      style={finishOverlayStyle}
+                      className="absolute inset-0 pointer-events-none z-0"
+                      aria-hidden="true"
+                    />
+                  )}
 
+                  {/* Translucent Curved Wave Bands & Sparkle Accents */}
                   {!cardPictureSrc && (
                     <svg
                       viewBox="0 0 220 110"
                       className="absolute inset-0 w-full h-full pointer-events-none"
                       preserveAspectRatio="none"
+                      aria-hidden="true"
                     >
                       <path
                         d="M-10,75 C60,40 130,95 230,30 L230,120 L-10,120 Z"
@@ -773,8 +977,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         d="M70,-10 C115,45 155,75 230,90 L230,-10 Z"
                         fill="rgba(255,255,255,0.10)"
                       />
-                      <circle cx="152" cy="26" r="2" fill="rgba(255,255,255,0.85)" />
-                      <circle cx="135" cy="40" r="1.6" fill="rgba(255,255,255,0.75)" />
+                      <circle cx="152" cy="26" r="2" fill="rgba(255,255,255,0.82)" />
+                      <circle cx="135" cy="40" r="1.5" fill="rgba(255,255,255,0.70)" />
                       <path
                         d="M172 18 L174 23 L179 25 L174 27 L172 32 L170 27 L165 25 L170 23 Z"
                         fill="rgba(255,255,255,0.85)"
@@ -786,91 +990,54 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     </svg>
                   )}
 
-                  {/* Top Row: Icon Badge + Urdu Title */}
+                  {/* TOP ROW: Preserved 3D Icon (Left) + Jameel Noori Nastaleeq Urdu Title RTL (Right) */}
                   <div
-                    className={`relative z-10 flex items-center w-full ${
-                      iconAlignment === 'center'
-                        ? 'justify-center gap-2'
-                        : iconAlignment === 'right'
-                        ? 'flex-row-reverse justify-between'
-                        : 'justify-between'
+                    className={`relative z-10 flex items-center justify-between gap-1.5 w-full ${
+                      iconAlignment === 'right' ? 'flex-row-reverse' : ''
                     }`}
                   >
-                    <div
-                      style={{
-                        backgroundColor: iconBadgeBg,
-                        opacity: iconBadgeOp,
-                      }}
-                      className="w-8 h-8 rounded-lg shadow-sm flex items-center justify-center border border-black/5 group-hover:scale-105 transition-transform shrink-0"
-                    >
-                      <RenderModuleIcon
-                        moduleKey={mod.customKey}
-                        DefaultIcon={mod.Icon}
-                        size={iconSizePx}
-                        className="text-black"
-                      />
+                    <div className="shrink-0">
+                      {renderCardIconVisual(false)}
                     </div>
-                    {isRearranging ? (
-                      <div
-                        className="flex items-center gap-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleMoveIndex(idx, -1)}
-                          className="p-1 rounded-md bg-black/40 hover:bg-black/60 text-white"
-                          title="Move Left / Up"
-                        >
-                          <ArrowUp size={11} />
-                        </span>
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleMoveIndex(idx, 1)}
-                          className="p-1 rounded-md bg-black/40 hover:bg-black/60 text-white"
-                          title="Move Right / Down"
-                        >
-                          <ArrowDown size={11} />
-                        </span>
-                      </div>
-                    ) : (
+
+                    <div className="min-w-0 flex-1 flex justify-end">
                       <span
-                        className="text-[10px] font-bold bg-black/20 backdrop-blur-xs px-1.5 py-0.5 rounded-full truncate max-w-[95px] font-urdu"
+                        dir="rtl"
+                        lang="ur"
+                        className="font-urdu block text-[14.5px] sm:text-[16.5px] font-semibold leading-[1.7] text-right break-words drop-shadow-[0_1px_2.5px_rgba(0,0,0,0.22)]"
                         style={{
-                          color: customTextColor,
-                          fontFamily:
-                            "'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif",
+                          color: effectiveTextColor,
+                          fontFamily: cardFonts.subtitleStack,
+                          fontSize: cardFonts.subtitleSize
+                            ? `${cardFonts.subtitleSize}px`
+                            : undefined,
+                          fontWeight: cardFonts.fontWeight,
                         }}
                       >
                         {displayUr}
                       </span>
-                    )}
+                    </div>
                   </div>
 
-                  {/* Bottom Row: Module Name inside card */}
-                  <div
-                    className={`relative z-10 w-full ${
-                      iconAlignment === 'center'
-                        ? 'text-center'
-                        : iconAlignment === 'right'
-                        ? 'text-right'
-                        : 'text-left'
-                    }`}
-                  >
+                  {/* BOTTOM ROW: Crisp White English Title LTR (Bottom-Left) */}
+                  <div className="relative z-10 w-full mt-0.5" dir="ltr" lang="en">
                     <span
-                      className={`block text-xs sm:text-[13px] font-black tracking-tight leading-tight truncate drop-shadow-xs ${
-                        lang === 'ur' ? 'font-urdu' : ''
-                      }`}
+                      className="block text-[12.5px] sm:text-[13.5px] font-bold tracking-[-0.01em] leading-tight text-left truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.20)]"
                       style={{
-                        color: customTextColor,
-                        fontFamily:
-                          lang === 'ur'
-                            ? "'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif"
+                        color: effectiveTextColor,
+                        fontFamily: cardFonts.titleStack,
+                        fontSize: cardFonts.titleSize ? `${cardFonts.titleSize}px` : undefined,
+                        fontWeight: cardFonts.fontWeight,
+                        fontStyle: cardFonts.italic ? 'italic' : undefined,
+                        textDecoration: cardFonts.underline ? 'underline' : undefined,
+                        lineHeight: cardFonts.lineHeight,
+                        letterSpacing:
+                          typeof cardFonts.letterSpacing === 'number'
+                            ? `${cardFonts.letterSpacing}px`
                             : undefined,
                       }}
                     >
-                      {lang === 'ur' ? displayUr : displayEn}
+                      {displayEn}
                     </span>
                   </div>
                 </button>
@@ -880,112 +1047,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      {/* ================= PART 2 — HOME SCREEN BOTTOM CONTROL BAR ================= */}
-      <div className="relative z-10 mt-3 pt-2.5 border-t border-slate-200/80">
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-1.5 border border-slate-200 shadow-md grid grid-cols-4 gap-1.5">
-          {bottomButtonsOrder.map((btnId) => {
-            const cfg =
-              customization.homeBottomButtonsConfig?.[btnId] ||
-              DEFAULT_CUSTOMIZATION.homeBottomButtonsConfig![btnId];
-            const isMoveActive = btnId === 'move_card' && isRearranging;
-            const bgVal = isMoveActive
-              ? '#f59e0b'
-              : cfg.useGradient
-              ? `linear-gradient(135deg, ${cfg.bgColor} 0%, ${cfg.gradientTo || cfg.bgColor} 100%)`
-              : cfg.bgColor;
-            const txtCol = isMoveActive ? '#0f172a' : cfg.textColor || '#ffffff';
-            const radius = cfg.borderRadius ?? 14;
-            const pyClass =
-              cfg.size === 'compact'
-                ? 'py-1.5 px-1.5'
-                : cfg.size === 'large'
-                ? 'py-2.5 px-2'
-                : 'py-2 px-1.5';
+      {/* Bottom 4 control buttons (GPS Chambai Storage, Move, List, Customize) relocated into Other module (Prompt 06) */}
 
-            const renderBtnIcon = () => {
-              if (cfg.customIconUrl) {
-                return (
-                  <img
-                    src={cfg.customIconUrl}
-                    alt=""
-                    className="w-4 h-4 object-contain shrink-0"
-                  />
-                );
-              }
-              switch (btnId) {
-                case 'storage':
-                  return <FolderOpen size={14} className="shrink-0" />;
-                case 'move_card':
-                  return <Move size={14} className="shrink-0" />;
-                case 'view_mode':
-                  return viewMode === 'grid' ? (
-                    <List size={14} className="shrink-0" />
-                  ) : (
-                    <LayoutGrid size={14} className="shrink-0" />
-                  );
-                case 'customize':
-                  return <Palette size={14} className="shrink-0" />;
-              }
-            };
-
-            const handleButtonClick = () => {
-              if (btnId === 'storage') {
-                window.dispatchEvent(new CustomEvent('gps-open-folder-modal'));
-              } else if (btnId === 'move_card') {
-                setIsRearranging((prev) => !prev);
-              } else if (btnId === 'view_mode') {
-                handleToggleGridListView();
-              } else if (btnId === 'customize') {
-                setIsCustomizeModalOpen(true);
-              }
-            };
-
-            const dynamicLabel =
-              btnId === 'view_mode'
-                ? lang === 'ur'
-                  ? viewMode === 'grid'
-                    ? 'لسٹ ویو'
-                    : 'گرڈ ویو'
-                  : viewMode === 'grid'
-                  ? 'LIST VIEW'
-                  : 'GRID VIEW'
-                : btnId === 'move_card' && isRearranging
-                ? lang === 'ur'
-                  ? 'مکمل'
-                  : 'DONE MOVE'
-                : lang === 'ur'
-                ? cfg.labelUr || cfg.labelEn
-                : cfg.labelEn;
-
-            return (
-              <button
-                key={btnId}
-                type="button"
-                onClick={handleButtonClick}
-                style={{
-                  background: bgVal,
-                  color: txtCol,
-                  borderRadius: `${radius}px`,
-                }}
-                className={`${pyClass} flex flex-col sm:flex-row items-center justify-center gap-1 font-black text-[9.5px] sm:text-[11px] leading-tight text-center shadow-xs hover:opacity-95 active:scale-95 transition-all overflow-hidden`}
-              >
-                {renderBtnIcon()}
-                {cfg.showLabel !== false && (
-                  <span className="truncate max-w-full">{dynamicLabel}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ================= PART 3 — COMPLETE HOME SCREEN CUSTOMIZATION MODAL ================= */}
+      {/* ================= COMPLETE HOME SCREEN CUSTOMIZATION MODAL ================= */}
       <HomeCustomizationModal
         isOpen={isCustomizeModalOpen}
         onClose={() => setIsCustomizeModalOpen(false)}
         lang={lang}
         cardsMeta={allCustomizableCardsMeta}
         onCustomizationApplied={(updated) => setCustomization(updated)}
+      />
+
+      {/* ================= CREATE / MOVE / DELETE MODULE MODAL ================= */}
+      <ModuleManagerModal
+        isOpen={moduleModalOpen}
+        onClose={() => setModuleModalOpen(false)}
+        initialTab={moduleModalTab}
+        defaultTargetLocation="home"
+        preselectedModuleId={preselectedModuleId}
+        lang={lang}
+        customization={customization}
+        onUpdated={(updated) => setCustomization(updated)}
       />
     </div>
   );
