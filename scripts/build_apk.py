@@ -16,30 +16,46 @@ VERSION_FILE = "version-manifest.json"
 
 
 def load_or_increment_version():
-    """Version 1.6.6 target (versionCode 75)"""
-    new_code = 75
-    new_version_name = "1.6.6"
-    build_number = "build075"
+    """Read target versionName, versionCode, and buildNumber from version-manifest.json (single source of truth)."""
+    new_code = 78
+    new_version_name = "1.6.5"
+    build_number = "build078"
     history = []
     if os.path.exists(VERSION_FILE):
         try:
             with open(VERSION_FILE, "r", encoding="utf-8") as fp:
                 state = json.load(fp)
-            history = [h for h in state.get("history", []) if h.get("versionName") != "1.6.6"]
-        except Exception:
-            pass
+            if state.get("currentVersionCode"):
+                new_code = int(state["currentVersionCode"])
+            if state.get("currentVersionName"):
+                new_version_name = str(state["currentVersionName"]).strip()
+            build_number = str(state.get("latestBuildNumber") or f"build{new_code:03d}").strip()
+            history = [
+                h for h in state.get("history", [])
+                if not (
+                    h.get("versionName") == new_version_name
+                    and int(h.get("versionCode", 0)) == new_code
+                )
+            ]
+        except Exception as exc:
+            raise RuntimeError(f"Failed to read single source of truth {VERSION_FILE}: {exc}")
     return new_code, new_version_name, build_number, history
+
+
 def sync_gradle_version(version_code: int, version_name: str):
-    gradle_path = "android_project/app/build.gradle.kts"
-    if not os.path.exists(gradle_path):
-        return
-    with open(gradle_path, "r", encoding="utf-8") as fp:
-        content = fp.read()
-    content = re.sub(r"versionCode\s*=\s*\d+", f"versionCode = {version_code}", content)
-    content = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "{version_name}"', content)
-    with open(gradle_path, "w", encoding="utf-8") as fp:
-        fp.write(content)
-    print(f"Synced {gradle_path} -> versionCode={version_code}, versionName={version_name}")
+    for gradle_path in [
+        "android_project/app/build.gradle.kts",
+        "GPS_CHAMBAI_FINAL/Project/app/build.gradle.kts",
+    ]:
+        if not os.path.exists(gradle_path):
+            continue
+        with open(gradle_path, "r", encoding="utf-8") as fp:
+            content = fp.read()
+        content = re.sub(r"versionCode\s*=\s*\d+", f"versionCode = {version_code}", content)
+        content = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "{version_name}"', content)
+        with open(gradle_path, "w", encoding="utf-8") as fp:
+            fp.write(content)
+        print(f"Synced {gradle_path} -> versionCode={version_code}, versionName={version_name}")
 
 
 def write_manifests(manifest_data: dict):
@@ -109,7 +125,111 @@ def _write_real_file(src_tmp: str, dst_path: str):
     if parent:
         os.makedirs(parent, exist_ok=True)
     _remove_if_exists(dst_path)
-    shutil.copyfile(src_tmp, dst_path)
+    with open(src_tmp, "rb") as src_fp, open(dst_path, "wb") as dst_fp:
+        shutil.copyfileobj(src_fp, dst_fp, length=1024 * 1024)
+        dst_fp.flush()
+        os.fsync(dst_fp.fileno())
+    os.chmod(dst_path, 0o644)
+
+
+def sync_usb_install_bat(version_name: str, version_code: int, build_number: str, apk_filename: str, usb_zip_filename: str):
+    for bat_path in ["USB-Install.bat", os.path.join("GPS_CHAMBAI_FINAL", "USB_INSTALLER", "USB-Install.bat")]:
+        if not os.path.exists(bat_path):
+            continue
+        with open(bat_path, "r", encoding="utf-8") as fp:
+            text = fp.read()
+        text = re.sub(r"GPS_Chambai_Kohat_\d+\.\d+\.\d+\.apk", apk_filename, text)
+        text = re.sub(r"GPS_Chambai_Kohat_\d+\.\d+\.\d+_USB_Installer\.zip", usb_zip_filename, text)
+        text = re.sub(r"GPS_Chambai_Latest_USB_Installer\.zip", usb_zip_filename, text)
+        text = re.sub(r"v\d+\.\d+\.\d+\s*\(build\d+\)", f"v{version_name} ({build_number})", text)
+        text = re.sub(r"v\d+\.\d+\.\d+\s*/\s*build\d+", f"v{version_name} / {build_number}", text)
+        text = re.sub(r"Version\s*:\s*\d+\.\d+\.\d+\s*\(versionCode\s+\d+\s*/\s*build\d+\)", f"Version     : {version_name} (versionCode {version_code} / {build_number})", text)
+        text = re.sub(r"Version\s+\d+\.\d+\.\d+\s*/\s*versionCode\s+\d+\s*/\s*build\d+", f"Version {version_name} / versionCode {version_code} / {build_number}", text)
+        text = re.sub(r"versionCode\s+\d+", f"versionCode {version_code}", text)
+        text = re.sub(r"build\d{3}", build_number, text)
+        text = re.sub(r"\bv1\.\d+\.\d+\b", f"v{version_name}", text)
+        text = re.sub(r"Version\s+:\s+\d+\.\d+\.\d+", f"Version      : {version_name}", text)
+        with open(bat_path, "w", encoding="utf-8") as fp:
+            fp.write(text)
+        os.chmod(bat_path, 0o644)
+
+
+def build_complete_project_zip(version_name: str, version_code: int, build_number: str) -> dict:
+    """
+    Creates GPS_Chambai_Kohat_<version>_Complete_Project.zip directly in Workspace ROOT
+    containing full source code, android_project, public assets, scripts, My Fonts, and configs.
+    Excludes node_modules, dist, dev-dist, .git, __pycache__, and release binaries (.apk/.zip).
+    """
+    complete_zip_filename = f"GPS_Chambai_Kohat_{version_name}_Complete_Project.zip"
+    tmp_complete_zip = f"/tmp/{complete_zip_filename}"
+    _remove_if_exists(tmp_complete_zip)
+
+    include_dirs = ["src", "public", "android_project", "scripts", "My Fonts"]
+    skip_dirs = {"node_modules", "dist", "dev-dist", ".git", "__pycache__", "build", ".gradle", "www"}
+    root_files = [
+        "package.json",
+        "package-lock.json",
+        "bun.lock",
+        "tsconfig.json",
+        "vite.config.ts",
+        "index.html",
+        "capacitor.config.ts",
+        "metadata.json",
+        ".env.example",
+        "firebase-applet-config.json",
+        "version-manifest.json",
+        "USB-Install.bat",
+        "INSTALLATION_GUIDE.txt",
+        "VERSION_INFO.txt",
+        "BUILD_REPORT.txt",
+        "SHA256_CHECKSUM.txt",
+    ]
+
+    added = set()
+    with zipfile.ZipFile(tmp_complete_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for rf in root_files:
+            if os.path.isfile(rf) and rf not in added:
+                zf.write(rf, rf)
+                added.add(rf)
+        for d in include_dirs:
+            if not os.path.isdir(d):
+                continue
+            for root, dirs, files in os.walk(d):
+                dirs[:] = [sub for sub in dirs if sub not in skip_dirs]
+                for f in files:
+                    ext = os.path.splitext(f)[1].lower()
+                    if ext in {".apk", ".zip", ".pyc"}:
+                        continue
+                    full_p = os.path.join(root, f)
+                    rel_p = os.path.relpath(full_p, ".").replace("\\", "/")
+                    if rel_p in added or not os.path.isfile(full_p):
+                        continue
+                    # Store already-compressed binary assets without wasting time re-deflating
+                    ctype = zipfile.ZIP_STORED if ext in {".png", ".jpg", ".jpeg", ".webp", ".pdf", ".mp4", ".woff2"} else zipfile.ZIP_DEFLATED
+                    zf.write(full_p, rel_p, compress_type=ctype)
+                    added.add(rel_p)
+
+    with zipfile.ZipFile(tmp_complete_zip, "r") as zchk:
+        bad = zchk.testzip()
+        if bad is not None:
+            raise RuntimeError(f"Corrupted entry inside {complete_zip_filename}: {bad}")
+        total_entries = len(zchk.namelist())
+
+    _write_real_file(tmp_complete_zip, complete_zip_filename)
+    size_bytes = os.path.getsize(complete_zip_filename)
+    with open(complete_zip_filename, "rb") as fp:
+        sha256_hex = hashlib.sha256(fp.read()).hexdigest()
+    print(f"Saved Complete Project ZIP -> {complete_zip_filename} ({size_bytes:,} bytes, {total_entries} files, SHA-256: {sha256_hex})")
+    return {
+        "zipExists": True,
+        "zipPath": os.path.abspath(complete_zip_filename),
+        "zipFileName": complete_zip_filename,
+        "zipSizeBytes": size_bytes,
+        "zipSizeFormatted": f"{size_bytes / (1024 * 1024):.2f} MB",
+        "zipSha256": sha256_hex,
+        "totalFilesInZip": total_entries,
+        "crcClean": True,
+    }
 
 
 def build_android_studio_project_zip(version_name: str, build_number: str, ic_launcher_bytes: bytes = b"") -> dict:
@@ -275,6 +395,7 @@ def verify_generated_apk(apk_path: str, expected_code: int, expected_version: st
         b"evaluateJavascript" in apk_classes_dex
         and b"__gpsHandleAndroidBack" in apk_classes_dex
         and b"__GPS_EXIT_APP__" in apk_classes_dex
+        and b"__GPS_SAVE_FILE__" in apk_classes_dex
     )
 
     my_fonts_entries = [
@@ -974,7 +1095,7 @@ def build_aligned_v2_apk():
     ]:
         _remove_if_exists(dup_path)
 
-    # Write newly generated versioned APK directly to root
+    # Write newly generated versioned APK directly to Workspace ROOT
     release_apk_target = clean_version_apk
     for target_apk_path in [
         clean_version_apk,
@@ -982,10 +1103,12 @@ def build_aligned_v2_apk():
         _write_real_file(out_file, target_apk_path)
         print(f"Saved Latest APK -> {target_apk_path} ({os.path.getsize(target_apk_path):,} bytes, SHA-256: {apk_sha256})")
 
-    print("=== Step 8: Generating USB Installation ZIP (GPS_Chambai_Latest_USB_Installer.zip) ===")
+    versioned_usb_zip_filename = f"GPS_Chambai_Kohat_{version_name}_USB_Installer.zip"
     usb_zip_filename = "GPS_Chambai_Latest_USB_Installer.zip"
-    tmp_usb_zip = f"/tmp/{usb_zip_filename}"
+    print(f"=== Step 8: Generating USB Installation ZIP ({versioned_usb_zip_filename}) ===")
+    tmp_usb_zip = f"/tmp/{versioned_usb_zip_filename}"
     _remove_if_exists(tmp_usb_zip)
+    sync_usb_install_bat(version_name, version_code, build_number, clean_version_apk, versioned_usb_zip_filename)
 
     installation_guide_txt = (
         "========================================================================\n"
@@ -1000,7 +1123,7 @@ def build_aligned_v2_apk():
         f"APK SHA-256      : {apk_sha256}\n"
         "========================================================================\n\n"
         "METHOD 1 — AUTOMATED WINDOWS USB INSTALLATION (USB-Install.bat + ADB):\n\n"
-        "1. Extract GPS_Chambai_Latest_USB_Installer.zip to a folder on your Windows PC.\n"
+        f"1. Extract {versioned_usb_zip_filename} to a folder on your Windows PC.\n"
         "2. Enable 'USB Debugging' inside Settings > Developer Options on your Android phone.\n"
         "3. Connect your Android phone to the PC via USB cable.\n"
         "4. Double-click USB-Install.bat.\n"
@@ -1009,7 +1132,7 @@ def build_aligned_v2_apk():
         f"   to perform an in-place upgrade to Version {version_name} ({build_number}) while preserving\n"
         "   100% of existing school database records, fonts, and stored files.\n\n"
         "METHOD 2 — DIRECT USB FLASH DRIVE / OTG / PHONE STORAGE INSTALLATION:\n\n"
-        "1. Extract GPS_Chambai_Latest_USB_Installer.zip on your PC or Android device.\n"
+        f"1. Extract {versioned_usb_zip_filename} on your PC or Android device.\n"
         f"2. Copy {clean_version_apk} to your USB flash drive or phone internal storage.\n"
         "3. Connect the USB flash drive via OTG adapter (or open phone File Manager).\n"
         f"4. Tap {clean_version_apk} and select 'Install' (or 'Update').\n\n"
@@ -1135,6 +1258,22 @@ def build_aligned_v2_apk():
         "README-ADB.txt",
         "source.properties",
     ]
+    manual_pdf_names = [
+        p for p in ["GPS_Chambai_Complete_Manual_User_Guide.pdf", "GPS_Chambai_User_Guide.pdf"]
+        if os.path.isfile(p)
+    ]
+    manual_pdf_entries = []
+    for pdf_name in manual_pdf_names:
+        with open(pdf_name, "rb") as pfp:
+            pdf_bytes = pfp.read()
+        if not pdf_bytes.startswith(b"%PDF-"):
+            raise RuntimeError(f"Invalid PDF header in {pdf_name}")
+        manual_pdf_entries.append({
+            "fileName": pdf_name,
+            "sizeBytes": len(pdf_bytes),
+            "sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+        })
+
     expected_usb_members = [
         clean_version_apk,
         "USB-Install.bat",
@@ -1142,11 +1281,11 @@ def build_aligned_v2_apk():
         "VERSION_INFO.txt",
         "BUILD_REPORT.txt",
         "SHA256_CHECKSUM.txt",
-    ]
+    ] + manual_pdf_names
     with zipfile.ZipFile(tmp_usb_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as uzf:
-        # Store the APK uncompressed (ZIP_STORED) inside the outer ZIP so Android/Windows extractors
-        # unpack it cleanly and reliably without nested deflate corruption or timeout issues.
         uzf.write(out_file, clean_version_apk, compress_type=zipfile.ZIP_STORED)
+        for pdf_name in manual_pdf_names:
+            uzf.write(pdf_name, pdf_name, compress_type=zipfile.ZIP_STORED)
         if os.path.exists("USB-Install.bat"):
             uzf.write("USB-Install.bat", "USB-Install.bat")
         for doc_name in ["INSTALLATION_GUIDE.txt", "VERSION_INFO.txt", "BUILD_REPORT.txt", "SHA256_CHECKSUM.txt"]:
@@ -1159,12 +1298,15 @@ def build_aligned_v2_apk():
                 uzf.write(adb_p, arc_adb)
                 expected_usb_members.append(arc_adb)
 
-    # Verify USB ZIP integrity, contents, and exact APK SHA-256 match
+    # Verify USB ZIP integrity, strictly one matching APK, PDFs, and exact APK SHA-256 match
     with zipfile.ZipFile(tmp_usb_zip, "r") as uzf_check:
         bad_member = uzf_check.testzip()
         if bad_member is not None:
-            raise RuntimeError(f"Corrupted member inside {usb_zip_filename}: {bad_member}")
+            raise RuntimeError(f"Corrupted member inside {versioned_usb_zip_filename}: {bad_member}")
         usb_zip_members = uzf_check.namelist()
+        apks_inside = [m for m in usb_zip_members if m.lower().endswith(".apk")]
+        if apks_inside != [clean_version_apk]:
+            raise RuntimeError(f"USB ZIP APK enforcement failed! Found: {apks_inside}, Expected: [{clean_version_apk}]")
         if sorted(usb_zip_members) != sorted(expected_usb_members):
             raise RuntimeError(f"USB ZIP members mismatch! Found: {usb_zip_members}, Expected: {expected_usb_members}")
         inner_apk_sha = hashlib.sha256(uzf_check.read(clean_version_apk)).hexdigest()
@@ -1176,20 +1318,7 @@ def build_aligned_v2_apk():
     with open(tmp_usb_zip, "rb") as uzfp:
         usb_zip_sha256 = hashlib.sha256(uzfp.read()).hexdigest()
 
-    # Append USB ZIP checksum to standalone SHA256_CHECKSUM.txt on disk as well
-    full_checksum_txt = (
-        f"{apk_sha256}  {clean_version_apk}\n"
-        f"{usb_zip_sha256}  {usb_zip_filename}\n"
-    )
-    with open("SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp:
-        cfp.write(full_checksum_txt)
-    with open("GPS_CHAMBAI_FINAL/DOCUMENTATION/SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp2:
-        cfp2.write(full_checksum_txt)
-    with open("GPS_CHAMBAI_FINAL/Build-Reports/SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp3:
-        cfp3.write(full_checksum_txt)
-
-    # Write versioned USB Installation ZIP (non-colliding filename) and latest copy to root
-    versioned_usb_zip_filename = f"GPS_Chambai_Kohat_{version_name}_USB_Installer.zip"
+    # Write versioned USB Installation ZIP and latest copy directly to Workspace ROOT
     for target_usb_zip in [
         versioned_usb_zip_filename,
         usb_zip_filename,
@@ -1197,9 +1326,24 @@ def build_aligned_v2_apk():
         _write_real_file(tmp_usb_zip, target_usb_zip)
         print(f"Saved USB Installation ZIP -> {target_usb_zip} ({usb_zip_size_bytes:,} bytes / {usb_zip_size_mb}, SHA-256: {usb_zip_sha256})")
 
-    print("=== Step 9: Packaging Downloadable Android Studio Project ZIP ===")
+    print("=== Step 9: Packaging Complete Project ZIP directly to Workspace ROOT ===")
     zip_info = build_android_studio_project_zip(version_name, build_number, ic_launcher)
     zip_filename = zip_info["zipFileName"]
+    complete_zip_info = build_complete_project_zip(version_name, version_code, build_number)
+    complete_zip_filename = complete_zip_info["zipFileName"]
+
+    # Update SHA256_CHECKSUM.txt with all 3 root deliverables
+    full_checksum_txt = (
+        f"{apk_sha256}  {clean_version_apk}\n"
+        f"{usb_zip_sha256}  {versioned_usb_zip_filename}\n"
+        f"{complete_zip_info['zipSha256']}  {complete_zip_filename}\n"
+    )
+    with open("SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp:
+        cfp.write(full_checksum_txt)
+    with open("GPS_CHAMBAI_FINAL/DOCUMENTATION/SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp2:
+        cfp2.write(full_checksum_txt)
+    with open("GPS_CHAMBAI_FINAL/Build-Reports/SHA256_CHECKSUM.txt", "w", encoding="utf-8") as cfp3:
+        cfp3.write(full_checksum_txt)
 
     print("=== Step 10: Running Automated Build & SHA-256 Verification ===")
     verification = verify_generated_apk(
@@ -1210,30 +1354,36 @@ def build_aligned_v2_apk():
     )
     verification["usbInstallerZip"] = {
         "zipExists": True,
-        "zipFileName": usb_zip_filename,
+        "zipFileName": versioned_usb_zip_filename,
         "zipSizeBytes": usb_zip_size_bytes,
         "zipSizeFormatted": usb_zip_size_mb,
         "zipSha256": usb_zip_sha256,
         "filesIncluded": expected_usb_members,
         "old549MbPackageRemoved": not os.path.exists("GPS_CHAMBAI_FINAL/GPS_Chambai_USB_Installer_Package.zip"),
     }
+    verification["completeProjectZip"] = complete_zip_info
     verification["androidStudioProjectZip"] = zip_info
     print("Verification Passed:", json.dumps(verification, indent=2))
 
-    # Update Build History & Manifest
+    # Update Build History & Manifest (version-manifest.json is single source of truth)
     new_record = {
         "versionName": version_name,
         "versionCode": version_code,
         "buildNumber": build_number,
         "fileName": clean_version_apk,
         "downloadUrl": f"/{clean_version_apk}",
-        "usbInstallerZipFileName": usb_zip_filename,
-        "usbInstallerZipUrl": f"/{usb_zip_filename}",
+        "usbInstallerZipFileName": versioned_usb_zip_filename,
+        "usbInstallerZipUrl": f"/{versioned_usb_zip_filename}",
         "usbInstallerZipSizeBytes": usb_zip_size_bytes,
         "usbInstallerZipSizeFormatted": usb_zip_size_mb,
         "usbInstallerZipSha256": usb_zip_sha256,
+        "completeProjectZipFileName": complete_zip_filename,
+        "completeProjectZipUrl": f"/{complete_zip_filename}",
+        "completeProjectZipSizeBytes": complete_zip_info["zipSizeBytes"],
+        "completeProjectZipSizeFormatted": complete_zip_info["zipSizeFormatted"],
+        "completeProjectZipSha256": complete_zip_info["zipSha256"],
         "debugDownloadUrl": "/build-outputs/app-debug.apk",
-        "projectZipUrl": "/build-outputs/GPS_Chambai_Android_Studio_Project.zip",
+        "projectZipUrl": f"/{complete_zip_filename}",
         "buildDateTime": build_timestamp,
         "buildStatus": "SUCCESS — VERIFIED (v1+v2 Signed)",
         "fileSizeBytes": apk_size_bytes,
@@ -1241,7 +1391,7 @@ def build_aligned_v2_apk():
         "packageId": PACKAGE_ID,
         "sha256Digest": apk_sha256,
         "sourceVerified": True,
-        "notes": f"Automated Build {build_number} (v{version_name}, versionCode {version_code}) — Restored exact v1.6.2 Today Teachers Attendance card design side-by-side in compact size across all 11 Dashboard templates, converted Today Students Attendance card & inner table white backgrounds to transparent Natural glass, preserved custom 3D whiteboard icon for Board Attendance, Daily Enrollment ↔ Monthly New Admission auto-sync, compact single-line class buttons, and Downloads/GPS Chambai Kohat/ storage & backup features ({clean_version_apk})."
+        "notes": f"Automated Build {build_number} (v{version_name}, versionCode {version_code}) — Force real root export using version-manifest.json as single source of truth. Preserved all existing modules, TodayTeachersAttendanceBoardCard, TodayTeachersAttendanceCard, DashboardModule Natural glass, assets, fonts, database, and backup/export features. Exported {clean_version_apk}, {versioned_usb_zip_filename}, and {complete_zip_filename} directly to Workspace ROOT."
     }
 
     filtered_history = [h for h in history if int(h.get("versionCode", 0)) != version_code]
@@ -1258,11 +1408,16 @@ def build_aligned_v2_apk():
         "apkFileSizeFormatted": apk_size_mb,
         "latestApkFileName": clean_version_apk,
         "latestApkDownloadUrl": f"/{clean_version_apk}",
-        "usbInstallerZipFileName": usb_zip_filename,
-        "usbInstallerZipUrl": f"/{usb_zip_filename}",
+        "usbInstallerZipFileName": versioned_usb_zip_filename,
+        "usbInstallerZipUrl": f"/{versioned_usb_zip_filename}",
         "usbInstallerZipSizeBytes": usb_zip_size_bytes,
         "usbInstallerZipSizeFormatted": usb_zip_size_mb,
         "usbInstallerZipSha256": usb_zip_sha256,
+        "completeProjectZipFileName": complete_zip_filename,
+        "completeProjectZipUrl": f"/{complete_zip_filename}",
+        "completeProjectZipSizeBytes": complete_zip_info["zipSizeBytes"],
+        "completeProjectZipSizeFormatted": complete_zip_info["zipSizeFormatted"],
+        "completeProjectZipSha256": complete_zip_info["zipSha256"],
         "buildOutputsDebugPath": "build-outputs/app-debug.apk",
         "buildOutputsDebugUrl": "/build-outputs/app-debug.apk",
         "androidProjectZipFileName": zip_filename,
@@ -1270,11 +1425,12 @@ def build_aligned_v2_apk():
         "androidProjectZipSizeBytes": zip_info["zipSizeBytes"],
         "androidProjectZipSha256": zip_info["zipSha256"],
         "verification": verification,
+        "manualPdfs": manual_pdf_entries,
         "history": updated_history,
     }
 
     write_manifests(manifest_payload)
-    print(f"=== Step 11: Build & Verification Complete! Latest APK: {clean_version_apk} | USB ZIP: {usb_zip_filename} ===")
+    print(f"=== Step 11: Build & Verification Complete! ROOT: {clean_version_apk} | {versioned_usb_zip_filename} | {complete_zip_filename} ===")
 
 
 if __name__ == "__main__":

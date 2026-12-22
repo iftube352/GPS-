@@ -694,7 +694,7 @@ export const BackupRestoreSubmodule: React.FC<Props> = ({ lang, onBack }) => {
       <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white rounded-3xl p-4 shadow-lg border border-emerald-500/30">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] font-black uppercase tracking-widest text-emerald-300">
-            Unified ZIP Backup &amp; Restore • v1.6.4
+            Unified ZIP Backup &amp; Restore • v1.6.5
           </span>
           <UniversalFilePicker
             category="all"

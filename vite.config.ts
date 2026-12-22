@@ -643,11 +643,37 @@ function createServeDeliverablesMiddleware() {
   const hasValidFile = (p: string, minBytes: number) =>
     fs.existsSync(p) && fs.statSync(p).isFile() && fs.statSync(p).size >= minBytes;
 
+  const readManifestDefaults = () => {
+    try {
+      const mp = path.resolve(__dirname, 'version-manifest.json');
+      if (fs.existsSync(mp)) {
+        const parsed = JSON.parse(fs.readFileSync(mp, 'utf-8'));
+        return {
+          latestApkFileName: String(parsed?.latestApkFileName || 'GPS_Chambai_Kohat_1.6.5.apk'),
+          usbInstallerZipFileName: String(
+            parsed?.usbInstallerZipFileName || 'GPS_Chambai_Kohat_1.6.5_USB_Installer.zip'
+          ),
+          completeProjectZipFileName: String(
+            parsed?.completeProjectZipFileName || 'GPS_Chambai_Kohat_1.6.5_Complete_Project.zip'
+          ),
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      latestApkFileName: 'GPS_Chambai_Kohat_1.6.5.apk',
+      usbInstallerZipFileName: 'GPS_Chambai_Kohat_1.6.5_USB_Installer.zip',
+      completeProjectZipFileName: 'GPS_Chambai_Kohat_1.6.5_Complete_Project.zip',
+    };
+  };
+
   const ensureApkAndZipBuilt = (needUsbZip = false) => {
-    const rootApk = path.resolve(__dirname, 'GPS_Chambai_Kohat_1.6.4.apk');
+    const manifest = readManifestDefaults();
+    const rootApk = path.resolve(__dirname, manifest.latestApkFileName);
     const tmpApk = '/tmp/gps_chambai_v2_aligned.apk';
-    const rootZip = path.resolve(__dirname, 'GPS_Chambai_Latest_USB_Installer.zip');
-    const tmpZip = '/tmp/GPS_Chambai_Latest_USB_Installer.zip';
+    const rootZip = path.resolve(__dirname, manifest.usbInstallerZipFileName);
+    const tmpZip = `/tmp/${manifest.usbInstallerZipFileName}`;
     const apkReady = hasValidFile(rootApk, 1024 * 1024) || hasValidFile(tmpApk, 1024 * 1024);
     const zipReady =
       !needUsbZip || hasValidFile(rootZip, 1024 * 1024) || hasValidFile(tmpZip, 1024 * 1024);
@@ -940,8 +966,7 @@ function createServeDeliverablesMiddleware() {
       cleanRelPath === 'VERSION_INFO.txt' ||
       cleanRelPath === 'BUILD_REPORT.txt' ||
       cleanRelPath === 'BUILD-REPORT.txt' ||
-      cleanRelPath === 'SHA256_CHECKSUM.txt' ||
-      cleanRelPath === 'GPS_Chambai_Latest_USB_Installer.zip'
+      cleanRelPath === 'SHA256_CHECKSUM.txt'
     ) {
       const directCandidates = [
         path.resolve(__dirname, cleanRelPath),
@@ -969,18 +994,24 @@ function createServeDeliverablesMiddleware() {
       }
     }
 
-    // 3. Serve USB Installation ZIP (/api/download-usb-zip or GPS_Chambai_Latest_USB_Installer.zip)
-    if (
-      rawUrl === '/api/download-usb-zip' ||
-      rawUrl.endsWith('GPS_Chambai_Latest_USB_Installer.zip')
-    ) {
+    // 3. Serve USB Installation ZIP (/api/download-usb-zip or *_USB_Installer.zip)
+    if (rawUrl === '/api/download-usb-zip' || rawUrl.endsWith('USB_Installer.zip')) {
       ensureApkAndZipBuilt(true);
+      const manifest = readManifestDefaults();
+      const requestedZipBase = path.basename(decodeURIComponent(rawUrl).replace(/^\/+/, ''));
+      const isLatestAlias = requestedZipBase === 'GPS_Chambai_Latest_USB_Installer.zip';
       const usbZipCandidates = [
-        path.resolve(__dirname, 'GPS_Chambai_Latest_USB_Installer.zip'),
-        '/tmp/GPS_Chambai_Latest_USB_Installer.zip',
-        path.resolve(__dirname, 'releases/GPS_Chambai_Latest_USB_Installer.zip'),
-        path.resolve(__dirname, 'GPS_CHAMBAI_FINAL/GPS_Chambai_Latest_USB_Installer.zip'),
-        path.resolve(__dirname, 'My Download/GPS_Chambai_Latest_USB_Installer.zip'),
+        ...(isLatestAlias
+          ? [
+              path.resolve(__dirname, manifest.usbInstallerZipFileName),
+              `/tmp/${manifest.usbInstallerZipFileName}`,
+            ]
+          : []),
+        ...(requestedZipBase && requestedZipBase.endsWith('.zip')
+          ? [path.resolve(__dirname, requestedZipBase)]
+          : []),
+        path.resolve(__dirname, manifest.usbInstallerZipFileName),
+        `/tmp/${manifest.usbInstallerZipFileName}`,
       ];
       const targetUsbZip = usbZipCandidates.find(
         (p) => fs.existsSync(p) && fs.statSync(p).size > 1024 * 1024
@@ -989,33 +1020,37 @@ function createServeDeliverablesMiddleware() {
         const paramFile = params.get('filename') || '';
         const downloadFileName =
           paramFile && paramFile.endsWith('.zip')
-            ? paramFile
-            : 'GPS_Chambai_Latest_USB_Installer.zip';
+            ? path.basename(paramFile)
+            : requestedZipBase && requestedZipBase.endsWith('.zip')
+            ? requestedZipBase
+            : manifest.usbInstallerZipFileName;
         sendFileWithRangeSupport(req, res, targetUsbZip, 'application/zip', downloadFileName);
         return;
       }
     }
 
-    // 4. Serve Android Studio Project ZIP or other .zip archives
+    // 4. Serve Complete Project ZIP or Android Studio Project ZIP or other .zip archives
     if (rawUrl.endsWith('.zip') || rawUrl === '/api/download-project-zip') {
       ensureApkAndZipBuilt(true);
+      const manifest = readManifestDefaults();
       const cleanRel = decodeURIComponent(rawUrl).replace(/^\/+/, '');
+      const requestedBase = path.basename(cleanRel);
       const zipCandidates = [
+        ...(requestedBase && requestedBase.endsWith('.zip')
+          ? [path.resolve(__dirname, requestedBase)]
+          : []),
         path.resolve(__dirname, cleanRel),
-        path.resolve(__dirname, 'releases', path.basename(cleanRel)),
-        path.resolve(__dirname, 'GPS_CHAMBAI_FINAL', path.basename(cleanRel)),
-        path.resolve(__dirname, 'build-outputs/GPS_Chambai_Android_Studio_Project.zip'),
+        path.resolve(__dirname, manifest.completeProjectZipFileName),
         '/tmp/GPS_Chambai_Android_Studio_Project.zip',
       ];
       const targetZip = zipCandidates.find(
         (p) => fs.existsSync(p) && fs.statSync(p).size > 10 * 1024
       );
       if (targetZip) {
-        const requestedBase = path.basename(cleanRel);
         const downloadFileName =
           requestedBase && requestedBase.endsWith('.zip')
             ? requestedBase
-            : 'GPS_Chambai_Latest_USB_Installer.zip';
+            : manifest.completeProjectZipFileName;
         sendFileWithRangeSupport(req, res, targetZip, 'application/zip', downloadFileName);
         return;
       }
@@ -1024,10 +1059,17 @@ function createServeDeliverablesMiddleware() {
     // 5. Serve Latest Android APK (.apk or /api/download-apk)
     if (rawUrl.endsWith('.apk') || rawUrl === '/api/download-apk') {
       ensureApkAndZipBuilt(false);
+      const manifest = readManifestDefaults();
       const cleanRel = decodeURIComponent(rawUrl).replace(/^\/+/, '');
+      const requestedBase = path.basename(cleanRel);
+      const paramFile = path.basename(params.get('filename') || '');
       const candidates = [
-        path.resolve(__dirname, 'GPS_Chambai_Kohat_1.6.4.apk'),
+        ...(paramFile && paramFile.endsWith('.apk') ? [path.resolve(__dirname, paramFile)] : []),
+        ...(requestedBase && requestedBase.endsWith('.apk')
+          ? [path.resolve(__dirname, requestedBase)]
+          : []),
         path.resolve(__dirname, cleanRel),
+        path.resolve(__dirname, manifest.latestApkFileName),
         '/tmp/gps_chambai_v2_aligned.apk',
       ];
 
@@ -1036,8 +1078,6 @@ function createServeDeliverablesMiddleware() {
       );
 
       if (targetFile) {
-        const requestedBase = path.basename(cleanRel);
-        const paramFile = params.get('filename') || '';
         const downloadFileName =
           paramFile && paramFile.endsWith('.apk')
             ? paramFile
@@ -1046,7 +1086,7 @@ function createServeDeliverablesMiddleware() {
               requestedBase !== 'app-release.apk' &&
               requestedBase !== 'app-debug.apk'
             ? requestedBase
-            : 'GPS_Chambai_Kohat_1.6.4.apk';
+            : manifest.latestApkFileName;
         sendFileWithRangeSupport(
           req,
           res,

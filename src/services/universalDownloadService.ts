@@ -298,7 +298,7 @@ export const UniversalDownloadService = {
 
       const isBlobArg = itemOrBlob instanceof Blob;
       const targetFileName = isBlobArg
-        ? fileNameArg || 'GPS_Chambai_Kohat_1.6.4.apk'
+        ? fileNameArg || 'GPS_Chambai_Kohat_1.6.5.apk'
         : itemOrBlob.fileName;
       const targetMimeType = isBlobArg
         ? mimeTypeArg || itemOrBlob.type || guessMimeType(targetFileName)

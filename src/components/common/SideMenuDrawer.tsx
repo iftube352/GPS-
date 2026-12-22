@@ -363,7 +363,7 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
               isDark ? 'bg-slate-800 text-emerald-300' : 'bg-emerald-50 text-emerald-800'
             }`}
           >
-            v1.6.4
+            v1.6.5
           </span>
         </div>
       </aside>

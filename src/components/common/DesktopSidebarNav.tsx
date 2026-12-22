@@ -642,7 +642,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
           <div className="space-y-0.5">
             <div className="flex items-center justify-between font-bold text-slate-300">
               <span>Mode: DESKTOP_MODE</span>
-              <span className="text-emerald-400 font-black">v1.6.4</span>
+              <span className="text-emerald-400 font-black">v1.6.5</span>
             </div>
             <div className="flex items-center justify-between">
               <span>

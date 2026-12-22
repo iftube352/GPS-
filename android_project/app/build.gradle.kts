@@ -13,8 +13,8 @@ android {
         applicationId = "pk.edu.gpschambai.schoolapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 75
-        versionName = "1.6.6"
+        versionCode = 78
+        versionName = "1.6.5"
     }
 
     signingConfigs {

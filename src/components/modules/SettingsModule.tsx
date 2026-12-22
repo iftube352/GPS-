@@ -149,17 +149,17 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
           <div className="gps-btn-grid w-full sm:w-auto sm:min-w-[340px]">
             <a
-              href="/api/download-apk?filename=GPS_Chambai_Kohat_1.6.4.apk"
-              download="GPS_Chambai_Kohat_1.6.4.apk"
+              href="/api/download-apk?filename=GPS_Chambai_Kohat_1.6.5.apk"
+              download="GPS_Chambai_Kohat_1.6.5.apk"
               data-universal-bypass="true"
               onClick={() => {
-                setStatusMessage({ text: 'Downloading GPS_Chambai_Kohat_1.6.4.apk...' });
+                setStatusMessage({ text: 'Downloading GPS_Chambai_Kohat_1.6.5.apk...' });
                 setTimeout(() => setStatusMessage(null), 5000);
               }}
               className="gps-btn bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 shadow-md"
             >
               <Download size={16} />
-              <span>{currentLang === 'ur' ? 'ڈاؤنلوڈ ریلیز APK v1.6.4' : 'Download Release APK v1.6.4'}</span>
+              <span>{currentLang === 'ur' ? 'ڈاؤنلوڈ ریلیز APK v1.6.5' : 'Download Release APK v1.6.5'}</span>
             </a>
 
             <a
@@ -167,7 +167,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               download="GPS_Chambai_Latest_USB_Installer.zip"
               data-universal-bypass="true"
               onClick={() => {
-                setStatusMessage({ text: 'Downloading GPS_Chambai_Latest_USB_Installer.zip (includes APK + USB-Install.bat + ADB)...' });
+                setStatusMessage({ text: 'Downloading GPS_Chambai_Latest_USB_Installer.zip (includes v1.6.5 APK + USB-Install.bat + ADB)...' });
                 setTimeout(() => setStatusMessage(null), 5000);
               }}
               className="gps-btn bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-md"
@@ -177,11 +177,11 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </a>
 
             <a
-              href="/GPS_Chambai_Kohat_1.6.4.apk"
-              download="GPS_Chambai_Kohat_1.6.4.apk"
+              href="/GPS_Chambai_Kohat_1.6.5.apk"
+              download="GPS_Chambai_Kohat_1.6.5.apk"
               data-universal-bypass="true"
               onClick={() => {
-                setStatusMessage({ text: 'Starting direct download: GPS_Chambai_Kohat_1.6.4.apk...' });
+                setStatusMessage({ text: 'Starting direct download: GPS_Chambai_Kohat_1.6.5.apk...' });
                 setTimeout(() => setStatusMessage(null), 5000);
               }}
               className="gps-btn bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-white shadow-md"

@@ -3,36 +3,36 @@ GPS CHAMBAI KOHAT — OFFICIAL ANDROID USB & OTG INSTALLATION GUIDE
 ========================================================================
 Application Name : GPS Chambai
 Package ID       : pk.edu.gpschambai.schoolapp
-Version          : v1.6.6 (versionCode 75 / build075)
-Build Timestamp  : 2026-12-21 15:23:52 UTC
-APK File Name    : GPS_Chambai_Kohat_1.6.6.apk
-APK Size         : 33.22 MB (34,830,016 bytes)
-APK SHA-256      : 18daca36363d4aebe96d6d219c498323ee976849e23502cc73dcade122260e32
+Version          : v1.6.5 (versionCode 78 / build078)
+Build Timestamp  : 2026-12-22 13:00:20 UTC
+APK File Name    : GPS_Chambai_Kohat_1.6.5.apk
+APK Size         : 32.82 MB (34,418,224 bytes)
+APK SHA-256      : 054a02276b6558cf69f9a5886aaa00643f8a0087ab13031ece5474945b830a25
 ========================================================================
 
 METHOD 1 — AUTOMATED WINDOWS USB INSTALLATION (USB-Install.bat + ADB):
 
-1. Extract GPS_Chambai_Latest_USB_Installer.zip to a folder on your Windows PC.
+1. Extract GPS_Chambai_Kohat_1.6.5_USB_Installer.zip to a folder on your Windows PC.
 2. Enable 'USB Debugging' inside Settings > Developer Options on your Android phone.
 3. Connect your Android phone to the PC via USB cable.
 4. Double-click USB-Install.bat.
 5. USB-Install.bat automatically detects your device, checks authorization,
-   and runs: adb install -r GPS_Chambai_Kohat_1.6.6.apk
-   to perform an in-place upgrade to Version 1.6.6 (build075) while preserving
+   and runs: adb install -r GPS_Chambai_Kohat_1.6.5.apk
+   to perform an in-place upgrade to Version 1.6.5 (build078) while preserving
    100% of existing school database records, fonts, and stored files.
 
 METHOD 2 — DIRECT USB FLASH DRIVE / OTG / PHONE STORAGE INSTALLATION:
 
-1. Extract GPS_Chambai_Latest_USB_Installer.zip on your PC or Android device.
-2. Copy GPS_Chambai_Kohat_1.6.6.apk to your USB flash drive or phone internal storage.
+1. Extract GPS_Chambai_Kohat_1.6.5_USB_Installer.zip on your PC or Android device.
+2. Copy GPS_Chambai_Kohat_1.6.5.apk to your USB flash drive or phone internal storage.
 3. Connect the USB flash drive via OTG adapter (or open phone File Manager).
-4. Tap GPS_Chambai_Kohat_1.6.6.apk and select 'Install' (or 'Update').
+4. Tap GPS_Chambai_Kohat_1.6.5.apk and select 'Install' (or 'Update').
 
 ------------------------------------------------------------------------
 IMPORTANT UPDATE & DATA PRESERVATION NOTE:
 - This package uses the official application ID (pk.edu.gpschambai.schoolapp)
   and authorized v1 + v2 release signing certificate.
 - Installing this APK over an existing GPS Chambai installation
-  smoothly upgrades the app to Version 1.6.6 (versionCode 75 / build075)
+  smoothly upgrades the app to Version 1.6.5 (versionCode 78 / build078)
   without clearing or deleting any student records, PTC funds, or photos.
 ========================================================================

@@ -1,12 +1,12 @@
 @echo off
 setlocal EnableDelayedExpansion
-title GPS Chambai v1.6.6 (build075) - Direct USB APK Installer (pk.edu.gpschambai.schoolapp)
+title GPS Chambai v1.6.5 (build078) - Direct USB APK Installer (pk.edu.gpschambai.schoolapp)
 color 0A
 
 echo ============================================================================
-echo   GPS CHAMBAI KOHAT - STANDALONE ANDROID USB INSTALLER (v1.6.6 / build075)
+echo   GPS CHAMBAI KOHAT - STANDALONE ANDROID USB INSTALLER (v1.6.5 / build078)
 echo   Package ID  : pk.edu.gpschambai.schoolapp
-echo   Version     : 1.6.6 (versionCode 75 / build075)
+echo   Version      : 1.6.5 (versionCode 78 / build078)
 echo   Build Mode  : Production Release (Signed v1 JAR + v2 APK Signature Block)
 echo   Data Safety : In-place upgrade preserving all school database ^& storage
 echo ============================================================================
@@ -15,24 +15,24 @@ echo.
 set "SCRIPT_DIR=%~dp0"
 set "APK_PATH="
 
-if exist "%SCRIPT_DIR%GPS_Chambai_Kohat_1.6.6.apk" (
-    set "APK_PATH=%SCRIPT_DIR%GPS_Chambai_Kohat_1.6.6.apk"
-) else if exist "%SCRIPT_DIR%..\APK\GPS_Chambai_Kohat_1.6.6.apk" (
-    set "APK_PATH=%SCRIPT_DIR%..\APK\GPS_Chambai_Kohat_1.6.6.apk"
-) else if exist "%SCRIPT_DIR%APK\GPS_Chambai_Kohat_1.6.6.apk" (
-    set "APK_PATH=%SCRIPT_DIR%APK\GPS_Chambai_Kohat_1.6.6.apk"
+if exist "%SCRIPT_DIR%GPS_Chambai_Kohat_1.6.5.apk" (
+    set "APK_PATH=%SCRIPT_DIR%GPS_Chambai_Kohat_1.6.5.apk"
+) else if exist "%SCRIPT_DIR%..\APK\GPS_Chambai_Kohat_1.6.5.apk" (
+    set "APK_PATH=%SCRIPT_DIR%..\APK\GPS_Chambai_Kohat_1.6.5.apk"
+) else if exist "%SCRIPT_DIR%APK\GPS_Chambai_Kohat_1.6.5.apk" (
+    set "APK_PATH=%SCRIPT_DIR%APK\GPS_Chambai_Kohat_1.6.5.apk"
 ) else (
     color 0C
-    echo [ERROR] Could not find GPS_Chambai_Kohat_1.6.6.apk!
-    echo Expected path: "%SCRIPT_DIR%GPS_Chambai_Kohat_1.6.6.apk"
-    echo Please ensure you extracted all files from GPS_Chambai_Latest_USB_Installer.zip.
+    echo [ERROR] Could not find GPS_Chambai_Kohat_1.6.5.apk!
+    echo Expected path: "%SCRIPT_DIR%GPS_Chambai_Kohat_1.6.5.apk"
+    echo Please ensure you extracted all files from GPS_Chambai_Kohat_1.6.5_USB_Installer.zip.
     pause
     exit /b 1
 )
 
 for %%A in ("%APK_PATH%") do set "APK_SIZE=%%~zA"
-echo [1/5] Located Latest Release APK (v1.6.6 / build075):
-echo       File : GPS_Chambai_Kohat_1.6.6.apk
+echo [1/5] Located Latest Release APK (v1.6.5 / build078):
+echo       File : GPS_Chambai_Kohat_1.6.5.apk
 echo       Path : "%APK_PATH%"
 echo       Size : %APK_SIZE% bytes
 echo.
@@ -161,7 +161,7 @@ echo       Android OS     : Android %DEV_ANDROID% (API Level %DEV_SDK%)
 echo       CPU ABI        : %DEV_ABI%
 echo.
 
-echo [5/5] Installing GPS_Chambai_Kohat_1.6.6.apk (Version 1.6.6 / versionCode 75 / build075)...
+echo [5/5] Installing GPS_Chambai_Kohat_1.6.5.apk (Version 1.6.5 / versionCode 78 / build078)...
 echo       Command: adb -s %DEVICE_SERIAL% install -r "%APK_PATH%"
 echo       (In-place upgrade preserving all existing school records, fonts ^& photos)
 echo.
@@ -176,15 +176,15 @@ if %INSTALL_RC% equ 0 (
     del /q "%ADB_LOG%" >nul 2>nul
     color 0A
     echo ============================================================================
-    echo   [SUCCESS] GPS CHAMBAI v1.6.6 (build075) INSTALLED SUCCESSFULLY!
+    echo   [SUCCESS] GPS CHAMBAI v1.6.5 (build078) INSTALLED SUCCESSFULLY!
     echo ============================================================================
     echo   Package Name : pk.edu.gpschambai.schoolapp
-    echo   Version      : 1.6.6 ^(versionCode 75 / build075^)
-    echo   APK Installed: GPS_Chambai_Kohat_1.6.6.apk
+    echo   Version      : 1.6.5 ^(versionCode 78 / build078^)
+    echo   APK Installed: GPS_Chambai_Kohat_1.6.5.apk
     echo   Data Status  : Existing database ^& storage preserved intact.
     echo   Standalone   : Runs 100%% offline on device without PC or Android Studio.
     echo.
-    echo   Launching GPS Chambai v1.6.6 on %DEV_MODEL%...
+    echo   Launching GPS Chambai v1.6.5 on %DEV_MODEL%...
     "%ADB_EXE%" -s "%DEVICE_SERIAL%" shell am start -n pk.edu.gpschambai.schoolapp/.MainActivity >nul 2>nul
     echo   You may now safely disconnect the USB cable.
     echo ============================================================================

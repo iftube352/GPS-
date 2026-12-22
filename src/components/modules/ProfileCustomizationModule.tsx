@@ -489,7 +489,7 @@ export const ProfileCustomizationModule: React.FC<ProfileCustomizationModuleProp
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2.5 py-0.5 rounded-full">
-              WhatsApp Alert &amp; School About • v1.6.4
+              WhatsApp Alert &amp; School About • v1.6.5
             </span>
           </div>
           <h2 className="text-lg font-black tracking-tight mt-1">

@@ -3,17 +3,17 @@ GPS CHAMBAI KOHAT — VERSION INFORMATION
 ========================================================================
 App Title        : GPS Chambai
 Package ID       : pk.edu.gpschambai.schoolapp
-Version Name     : 1.6.6
-Version Code     : 75
-Build Number     : build075
-Build Timestamp  : 2026-12-21 15:23:52 UTC
-APK File Name    : GPS_Chambai_Kohat_1.6.6.apk
-APK File Size    : 33.22 MB (34,830,016 bytes)
-APK SHA-256      : 18daca36363d4aebe96d6d219c498323ee976849e23502cc73dcade122260e32
+Version Name     : 1.6.5
+Version Code     : 78
+Build Number     : build078
+Build Timestamp  : 2026-12-22 13:00:20 UTC
+APK File Name    : GPS_Chambai_Kohat_1.6.5.apk
+APK File Size    : 32.82 MB (34,418,224 bytes)
+APK SHA-256      : 054a02276b6558cf69f9a5886aaa00643f8a0087ab13031ece5474945b830a25
 Signing Scheme   : JAR Signature v1 + APK Signature Scheme v2 (Block 0x7109871a)
 Zipalign Status  : 4-byte aligned (resources.arsc STORED aligned)
 ========================================================================
-INCLUDED LATEST UPDATES IN v1.6.6 (versionCode 75 / build075):
+INCLUDED LATEST UPDATES IN v1.6.5 (versionCode 78 / build078):
 - Centralized Downloads/GPS Chambai Kohat/ SAF storage hierarchy & unlimited IndexedDB + Room Gallery Stickers/Files vault.
 - Upgraded Award List, Report Card, DMC, Certificate Issue & Struck-Off / Re-Admit lifecycle registers with real multi-sheet XLSX, multi-page DOCX, ZIP & PDF exports.
 - Preserved ISO-8601 storage, centralized dd-MMM-yyyy Global Date Formatting, school records, Office Files, fonts, and KPEMA emblem intact.

@@ -411,8 +411,8 @@ export async function createFullVerifiedZipBackup(
 
   const manifest: ZipBackupManifest = {
     appName: 'GPS Chambai Kohat',
-    appVersion: '1.6.4',
-    versionCode: 73,
+    appVersion: '1.6.5',
+    versionCode: 78,
     packageId: 'pk.edu.gpschambai.schoolapp',
     backupFormatVersion: '2.0',
     backupType: input.isSafetyPreRestore ? 'SAFETY_PRE_RESTORE' : 'FULL_UNIFIED_BACKUP',
